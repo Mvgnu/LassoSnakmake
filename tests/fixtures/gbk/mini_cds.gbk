@@ -1,0 +1,16 @@
+LOCUS       MINICDS                   21 bp    DNA     linear   BCT 01-JAN-2000
+DEFINITION  Synthetic mini genome with CDS.
+ACCESSION   MINICDS
+VERSION     MINICDS.1
+KEYWORDS    .
+SOURCE      synthetic construct
+  ORGANISM  synthetic construct
+            other sequences; artificial sequences.
+FEATURES             Location/Qualifiers
+     source          1..21
+                     /organism="synthetic construct"
+     CDS             1..9
+                     /translation="MKT"
+ORIGIN
+        1 atgaaaaccg ggtagggggg g
+//

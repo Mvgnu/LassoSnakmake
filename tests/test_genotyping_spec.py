@@ -1,0 +1,511 @@
+import gzip
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+
+from workflow.scripts.genotyping.coverage_anomalies import build_anomaly_masks
+from workflow.scripts.genotyping.emit_consensus_contigs import _iupac_code_for_bases
+from workflow.scripts.genotyping.filter_variants import filter_and_summarize_variants
+from workflow.scripts.qc_validate import qc_validate
+
+
+def _write_tsv(df: pd.DataFrame, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(path, sep="\t", index=False)
+
+
+def test_filter_variants_classifies_call_states_and_report_counts(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "run_id": "run_1",
+                "config_sha256": "a" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    raw_variants_path = tmp_path / "raw_variants.tsv"
+    mapping_qc_path = tmp_path / "mapping_qc.tsv"
+    coverage_summary_path = tmp_path / "coverage_summary.tsv"
+    repeat_bed_path = tmp_path / "repeat_regions.bed"
+    callable_bed_path = tmp_path / "callable_regions.bed"
+    variants_out_path = tmp_path / "variants.tsv"
+    outliers_out_path = tmp_path / "outliers.tsv"
+    report_out_path = tmp_path / "genotyping_report.json"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 40,
+                    "ad_ref": 2,
+                    "ad_alt": 38,
+                    "af": 0.95,
+                    "filter_raw": "PASS",
+                },
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 5,
+                    "ref": "C",
+                    "alt": "T",
+                    "var_type": "snp",
+                    "qual": 55.0,
+                    "dp": 30,
+                    "ad_ref": 18,
+                    "ad_alt": 12,
+                    "af": 0.4,
+                    "filter_raw": "PASS",
+                },
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 8,
+                    "ref": "G",
+                    "alt": "A",
+                    "var_type": "snp",
+                    "qual": 50.0,
+                    "dp": 25,
+                    "ad_ref": 25,
+                    "ad_alt": 0,
+                    "af": 0.0,
+                    "filter_raw": "PASS",
+                },
+            ]
+        ),
+        raw_variants_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "total_reads": 100,
+                    "mapped_reads": 95,
+                    "mapping_rate": 0.95,
+                    "properly_paired_rate": 0.9,
+                    "duplicate_rate": 0.0,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                    "toolchain": "bwa+samtools",
+                    "reference_id": "refhash",
+                }
+            ]
+        ),
+        mapping_qc_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "contig_len_nt": 20,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                }
+            ]
+        ),
+        coverage_summary_path,
+    )
+    repeat_bed_path.write_text("s1\tctg1\t0\t3\n", encoding="utf-8")
+    callable_bed_path.write_text("s1\tctg1\t0\t20\n", encoding="utf-8")
+
+    filter_and_summarize_variants(
+        manifest_json=manifest_path,
+        raw_variants_tsv=raw_variants_path,
+        mapping_qc_tsv=mapping_qc_path,
+        coverage_summary_tsv=coverage_summary_path,
+        repeat_regions_bed=repeat_bed_path,
+        callable_regions_bed=callable_bed_path,
+        out_variants_tsv=variants_out_path,
+        out_outliers_tsv=outliers_out_path,
+        out_report_json=report_out_path,
+        min_variant_qual=20.0,
+        min_variant_depth=10,
+        fixed_af_min=0.9,
+        mixed_af_min=0.2,
+        mixed_af_max=0.8,
+        low_mapping_rate_threshold=0.8,
+        high_unmapped_rate_threshold=0.2,
+        large_gap_threshold=0.1,
+        mixed_variant_fraction_warn=0.1,
+    )
+
+    variants = pd.read_csv(variants_out_path, sep="\t")
+    observed = dict(zip(variants["pos0"].astype(int).tolist(), variants["call_state"].astype(str).tolist()))
+    assert observed[1] == "fixed_alt"
+    assert observed[5] == "mixed"
+    assert observed[8] == "ambiguous"
+    assert bool(variants.loc[variants["pos0"] == 1, "in_repeat_region"].iloc[0]) is True
+
+    outliers = pd.read_csv(outliers_out_path, sep="\t")
+    assert "mixed_population_signal" in set(outliers["outlier_type"].astype(str).tolist())
+
+    report = json.loads(report_out_path.read_text(encoding="utf-8"))
+    assert report["totals"]["variant_count_fixed"] == 1
+    assert report["totals"]["variant_count_mixed"] == 1
+    assert report["totals"]["variant_count_ambiguous"] == 1
+
+
+def test_filter_variants_marks_non_pass_raw_filter_as_filtered(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({"run_id": "run_1", "config_sha256": "a" * 64}), encoding="utf-8")
+
+    raw_variants_path = tmp_path / "raw_variants.tsv"
+    mapping_qc_path = tmp_path / "mapping_qc.tsv"
+    coverage_summary_path = tmp_path / "coverage_summary.tsv"
+    repeat_bed_path = tmp_path / "repeat_regions.bed"
+    callable_bed_path = tmp_path / "callable_regions.bed"
+    variants_out_path = tmp_path / "variants.tsv"
+    outliers_out_path = tmp_path / "outliers.tsv"
+    report_out_path = tmp_path / "genotyping_report.json"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 2,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 40,
+                    "ad_ref": 1,
+                    "ad_alt": 39,
+                    "af": 0.975,
+                    "filter_raw": "LowQual",
+                }
+            ]
+        ),
+        raw_variants_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "total_reads": 100,
+                    "mapped_reads": 95,
+                    "mapping_rate": 0.95,
+                    "properly_paired_rate": 0.9,
+                    "duplicate_rate": 0.0,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                    "toolchain": "bwa+samtools",
+                    "reference_id": "refhash",
+                }
+            ]
+        ),
+        mapping_qc_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "contig_len_nt": 20,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                }
+            ]
+        ),
+        coverage_summary_path,
+    )
+    repeat_bed_path.write_text("", encoding="utf-8")
+    callable_bed_path.write_text("s1\tctg1\t0\t20\n", encoding="utf-8")
+
+    filter_and_summarize_variants(
+        manifest_json=manifest_path,
+        raw_variants_tsv=raw_variants_path,
+        mapping_qc_tsv=mapping_qc_path,
+        coverage_summary_tsv=coverage_summary_path,
+        repeat_regions_bed=repeat_bed_path,
+        callable_regions_bed=callable_bed_path,
+        out_variants_tsv=variants_out_path,
+        out_outliers_tsv=outliers_out_path,
+        out_report_json=report_out_path,
+        min_variant_qual=20.0,
+        min_variant_depth=10,
+        fixed_af_min=0.9,
+        mixed_af_min=0.2,
+        mixed_af_max=0.8,
+        low_mapping_rate_threshold=0.8,
+        high_unmapped_rate_threshold=0.2,
+        large_gap_threshold=0.1,
+        mixed_variant_fraction_warn=0.1,
+    )
+    variants = pd.read_csv(variants_out_path, sep="\t")
+    assert variants.loc[0, "filter_status"] == "filtered"
+    assert "raw_filter=LowQual" in str(variants.loc[0, "notes"])
+
+
+def test_coverage_anomalies_builds_repeat_and_callable_intervals(tmp_path: Path) -> None:
+    depth_path = tmp_path / "depth.tsv.gz"
+    mapping_qc_path = tmp_path / "mapping_qc.tsv"
+    repeat_bed_path = tmp_path / "repeat_regions.bed"
+    callable_bed_path = tmp_path / "callable_regions.bed"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "total_reads": 100,
+                    "mapped_reads": 95,
+                    "mapping_rate": 0.95,
+                    "properly_paired_rate": 0.9,
+                    "duplicate_rate": 0.0,
+                    "mean_depth": 25.0,
+                    "median_depth": 10.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                    "toolchain": "bwa+samtools",
+                    "reference_id": "refhash",
+                }
+            ]
+        ),
+        mapping_qc_path,
+    )
+
+    rows = ["sample_id\tcontig_id\tpos0\tdepth"]
+    for pos0 in range(20):
+        depth = 10 if pos0 < 10 else 40
+        rows.append(f"s1\tctg1\t{pos0}\t{depth}")
+    with gzip.open(depth_path, "wt", encoding="utf-8") as handle:
+        handle.write("\n".join(rows) + "\n")
+
+    build_anomaly_masks(
+        depth_by_pos_tsv_gz=depth_path,
+        mapping_qc_tsv=mapping_qc_path,
+        out_repeat_regions_bed=repeat_bed_path,
+        out_callable_regions_bed=callable_bed_path,
+        repeat_window_nt=5,
+        repeat_depth_ratio=3.0,
+        min_callable_depth=8,
+    )
+
+    repeat = pd.read_csv(repeat_bed_path, sep="\t", header=None)
+    assert repeat[[2, 3]].values.tolist() == [[10, 15], [15, 20]]
+
+    callable_regions = pd.read_csv(callable_bed_path, sep="\t", header=None)
+    assert callable_regions[[2, 3]].values.tolist() == [[0, 10]]
+
+
+def test_qc_validation_rejects_out_of_bounds_genotyping_variant(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "run_id": "run_1",
+                "timestamp_utc": "2026-02-24T00:00:00+00:00",
+                "git_commit": None,
+                "config_sha256": "a" * 64,
+                "config_normalized_path": "output/provenance/config.normalized.yaml",
+                "config_normalized": {},
+                "enabled_domains": {"genotyping": True},
+                "input_checksums": {},
+                "software_versions": {"python": "3.12.0", "snakemake": "9.13.4"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    dataset_path = tmp_path / "dataset.tsv"
+    ranked_path = tmp_path / "ranked.tsv"
+    report_path = tmp_path / "qc_report.json"
+    genotyping_samples_path = tmp_path / "samples.tsv"
+    genotyping_mapping_qc_path = tmp_path / "mapping_qc.tsv"
+    genotyping_coverage_summary_path = tmp_path / "coverage_summary.tsv"
+    genotyping_variants_path = tmp_path / "variants.tsv"
+    genotyping_outliers_path = tmp_path / "outliers.tsv"
+    genotyping_report_path = tmp_path / "genotyping_report.json"
+    repeat_bed_path = tmp_path / "repeat.bed"
+    callable_bed_path = tmp_path / "callable.bed"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "candidate_id": "c1",
+                    "peptide_seq": "MKT",
+                    "genome_id": "g1",
+                    "contig_id": "g1::ctg1",
+                    "strand": "+",
+                    "frame": 0,
+                    "nt_start_core": 0,
+                    "nt_end_core": 9,
+                    "nterm_extension_aa": 0,
+                    "cterm_extension_aa": 0,
+                    "anchor_id": "a1",
+                    "window_up_nt": 9,
+                    "window_down_nt": 9,
+                    "nt_start_window": 0,
+                    "nt_end_window": 12,
+                    "source_locus_id": "loc1",
+                }
+            ]
+        ),
+        dataset_path,
+    )
+    _write_tsv(
+        pd.DataFrame([{"candidate_id": "c1", "candidate_rank": 1, "composite_score": 1.0}]),
+        ranked_path,
+    )
+    _write_tsv(
+        pd.DataFrame([{"sample_id": "s1", "fastq_r1": "s1_R1.fastq.gz", "fastq_r2": "s1_R2.fastq.gz"}]),
+        genotyping_samples_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "total_reads": 100,
+                    "mapped_reads": 95,
+                    "mapping_rate": 0.95,
+                    "properly_paired_rate": 0.9,
+                    "duplicate_rate": 0.0,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                    "toolchain": "bwa+samtools",
+                    "reference_id": "refhash",
+                }
+            ]
+        ),
+        genotyping_mapping_qc_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "contig_len_nt": 100,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                }
+            ]
+        ),
+        genotyping_coverage_summary_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "v1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 100,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 1,
+                    "ad_alt": 19,
+                    "af": 0.95,
+                    "call_state": "fixed_alt",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                }
+            ]
+        ),
+        genotyping_variants_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            columns=[
+                "sample_id",
+                "outlier_type",
+                "severity",
+                "metric_name",
+                "metric_value",
+                "threshold",
+                "evidence_ref",
+                "followup_hint",
+            ]
+        ),
+        genotyping_outliers_path,
+    )
+    genotyping_report_path.write_text(
+        json.dumps(
+            {
+                "run_id": "run_1",
+                "config_hash": "a" * 64,
+                "reference_id": "refhash",
+                "samples_n": 1,
+                "per_sample_summary": {"s1": {"mapping_rate": 0.95}},
+                "totals": {
+                    "variant_count_fixed": 1,
+                    "variant_count_mixed": 0,
+                    "variant_count_ambiguous": 0,
+                },
+                "warnings": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    repeat_bed_path.write_text("", encoding="utf-8")
+    callable_bed_path.write_text("", encoding="utf-8")
+
+    snakemake = SimpleNamespace(
+        input=SimpleNamespace(
+            manifest=str(manifest_path),
+            dataset_tsv=str(dataset_path),
+            ranked_tsv=str(ranked_path),
+            genotyping_samples_tsv=str(genotyping_samples_path),
+            genotyping_mapping_qc_tsv=str(genotyping_mapping_qc_path),
+            genotyping_coverage_summary_tsv=str(genotyping_coverage_summary_path),
+            genotyping_repeat_regions_bed=str(repeat_bed_path),
+            genotyping_callable_regions_bed=str(callable_bed_path),
+            genotyping_variants_tsv=str(genotyping_variants_path),
+            genotyping_outliers_tsv=str(genotyping_outliers_path),
+            genotyping_report_json=str(genotyping_report_path),
+        ),
+        output=SimpleNamespace(report=str(report_path)),
+        params={"top_n": 25},
+        log=[],
+    )
+    qc_validate(snakemake)
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["ok"] is False
+    assert any("genotyping variant out of contig bounds" in msg for msg in report["failures"])
+
+
+def test_iupac_code_mapping_supports_multi_base_sets() -> None:
+    assert _iupac_code_for_bases({"A", "G"}) == "R"
+    assert _iupac_code_for_bases({"C", "G", "T"}) == "B"
+    assert _iupac_code_for_bases({"A", "G", "T"}) == "D"
+    assert _iupac_code_for_bases({"A", "C", "T"}) == "H"
+    assert _iupac_code_for_bases({"A", "C", "G"}) == "V"
+    assert _iupac_code_for_bases({"A", "C", "G", "T"}) == "N"

@@ -1,0 +1,509 @@
+type: dict
+properties:
+  seed:
+    type: int
+    default: 42
+  input_dir:
+    type: str
+    default: "input"
+  output_dir:
+    type: str
+    default: "output"
+
+  pipeline_core:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: true
+
+  genome_ingest:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: true
+
+  orf_harvesting:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: true
+      min_aa:
+        type: int
+        default: 20
+        minimum: 1
+      max_aa:
+        type: int
+        default: 300
+        minimum: 1
+      include_cds:
+        type: bool
+        default: false
+      start_codons:
+        type: list
+        default: ["ATG", "GTG", "TTG"]
+        items:
+          type: str
+
+  dataset:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: true
+      lab_csv:
+        type: str
+        default: "input/lab_core.csv"
+      min_core_aa:
+        type: int
+        default: 6
+        minimum: 1
+      window_up_nt:
+        type: int
+        default: 90
+        minimum: 0
+      window_down_nt:
+        type: int
+        default: 90
+        minimum: 0
+      nterm_extension_min_aa:
+        type: int
+        default: 0
+        minimum: 0
+      nterm_extension_max_aa:
+        type: int
+        default: 1000000
+        minimum: 0
+      cterm_extension_min_aa:
+        type: int
+        default: 0
+        minimum: 0
+      cterm_extension_max_aa:
+        type: int
+        default: 1000000
+        minimum: 0
+
+  peptide_mapping:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: true
+      source:
+        type: str
+        default: "dataset"
+        enum: ["dataset", "query"]
+      query_tsv:
+        type: [str, "null"]
+        default: null
+
+  embeddings:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: false
+      backend:
+        type: str
+        default: "aa_composition"
+      model:
+        type: str
+        default: "facebook/esm2_t6_8M_UR50D"
+      layer:
+        type: int
+        default: -1
+      batch_size:
+        type: int
+        default: 32
+        minimum: 1
+      max_residues:
+        type: int
+        default: 1022
+        minimum: 32
+      chunk_stride:
+        type: int
+        default: 0
+        minimum: 0
+      max_batch_residues:
+        type: int
+        default: 12000
+        minimum: 64
+      device:
+        type: str
+        default: "cpu"
+
+  scoring:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: true
+      hmm_enabled:
+        type: bool
+        default: false
+      rules_enabled:
+        type: bool
+        default: false
+      esm_enabled:
+        type: bool
+        default: false
+      hmm_profile:
+        type: str
+        default: "input/classifier.hmm"
+      hmm_evalue_cutoff:
+        type: float
+        default: 0.01
+      rules_profile:
+        type: dict
+        default: {}
+      rules_profile_path:
+        type: [str, "null"]
+        default: null
+      esm_reference_pt:
+        type: str
+        default: "input/holdout.pt"
+      esm_reference_ids:
+        type: str
+        default: "input/holdout_ids.txt"
+      esm_top_n:
+        type: int
+        default: 5
+        minimum: 1
+
+  ranking:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: true
+      top_n:
+        type: int
+        default: 0
+        minimum: 0
+      min_rule_score:
+        type: [float, int, "null"]
+        default: null
+      weights:
+        type: dict
+        default:
+          hmm_hit: 1.0
+          rule_score: 1.0
+          esm_similarity_score: 1.0
+        properties:
+          hmm_hit:
+            type: float
+            default: 1.0
+          rule_score:
+            type: float
+            default: 1.0
+          esm_similarity_score:
+            type: float
+            default: 1.0
+
+  genotyping:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: false
+      mode:
+        type: str
+        default: "variants_only"
+        enum: ["variants_only", "emit_consensus_contigs"]
+      samples_tsv:
+        type: str
+        default: "input/genotyping/samples.tsv"
+      reference_fna:
+        type: str
+        default: "input/genotyping/reference.fna"
+      reference_gbk:
+        type: [str, "null"]
+        default: null
+      mapper:
+        type: str
+        default: "bwa"
+        enum: ["bwa", "bowtie2"]
+      ploidy:
+        type: int
+        default: 1
+        minimum: 1
+      threads:
+        type: int
+        default: 1
+        minimum: 1
+      min_baseq:
+        type: int
+        default: 20
+        minimum: 0
+      min_mapq:
+        type: int
+        default: 20
+        minimum: 0
+      min_variant_qual:
+        type: float
+        default: 20.0
+      min_variant_depth:
+        type: int
+        default: 10
+        minimum: 1
+      fixed_af_min:
+        type: float
+        default: 0.9
+        minimum: 0.0
+      mixed_af_min:
+        type: float
+        default: 0.2
+        minimum: 0.0
+      mixed_af_max:
+        type: float
+        default: 0.8
+        minimum: 0.0
+      repeat_window_nt:
+        type: int
+        default: 200
+        minimum: 1
+      repeat_depth_ratio:
+        type: float
+        default: 3.0
+        minimum: 1.0
+      low_mapping_rate_threshold:
+        type: float
+        default: 0.8
+        minimum: 0.0
+      high_unmapped_rate_threshold:
+        type: float
+        default: 0.2
+        minimum: 0.0
+      large_gap_threshold:
+        type: float
+        default: 0.1
+        minimum: 0.0
+      mixed_variant_fraction_warn:
+        type: float
+        default: 0.1
+        minimum: 0.0
+      consensus:
+        type: dict
+        default: {}
+        properties:
+          policy:
+            type: str
+            default: "strict"
+            enum: ["strict", "majority", "iupac", "N"]
+      effects:
+        type: dict
+        default: {}
+        properties:
+          enabled:
+            type: bool
+            default: false
+          scope:
+            type: str
+            default: "cds"
+            enum: ["cds", "six_frame", "both"]
+      tools:
+        type: dict
+        default: {}
+        properties:
+          fastp:
+            type: str
+            default: "fastp"
+          bwa:
+            type: str
+            default: "bwa"
+          bowtie2:
+            type: str
+            default: "bowtie2"
+          bowtie2_build:
+            type: str
+            default: "bowtie2-build"
+          samtools:
+            type: str
+            default: "samtools"
+          bcftools:
+            type: str
+            default: "bcftools"
+
+  codon_usage:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: false
+      six_frame_highconf_min_aa:
+        type: int
+        default: 90
+        minimum: 1
+      six_frame_highconf_max_aa:
+        type: int
+        default: 600
+        minimum: 1
+
+  conservation:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: true
+      frameaware_enabled:
+        type: bool
+        default: false
+      shuffle_iterations:
+        type: int
+        default: 50
+        minimum: 1
+      shuffle_mode:
+        type: str
+        default: "within_aa_permutation"
+        enum: ["within_aa_permutation", "synonymous_replacement", "weighted_synonymous_replacement"]
+      codon_usage_scope:
+        type: str
+        default: "per_genome"
+        enum: ["per_genome", "global"]
+      codon_usage_basis:
+        type: str
+        default: "cds"
+        enum: ["cds", "six_frame_highconf"]
+      codon_usage_pseudocount:
+        type: float
+        default: 1.0
+        minimum: 0.0
+      frameaware_stop_policy:
+        type: str
+        default: "strict_no_stop"
+        enum: ["strict_no_stop", "allow_terminal_stop"]
+      frameaware_null_basis:
+        type: str
+        default: "core_frame0"
+        enum: ["core_frame0", "translated_frame_synonymous"]
+      top_n:
+        type: int
+        default: 50
+        minimum: 1
+
+  qc_validation:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: true
+      top_n:
+        type: int
+        default: 25
+        minimum: 1
+
+  reporting:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: false
+      top_n:
+        type: int
+        default: 50
+        minimum: 1
+
+  probe_validation:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: false
+      positive_source:
+        type: str
+        default: "dataset"
+        enum: ["dataset", "fasta"]
+      positive_faa:
+        type: [str, "null"]
+        default: "input/validated_precursors.faa"
+      n_decoys:
+        type: int
+        default: 2000
+        minimum: 1
+      min_aa:
+        type: int
+        default: 20
+        minimum: 1
+      max_aa:
+        type: int
+        default: 120
+        minimum: 1
+      top_n:
+        type: int
+        default: 5
+        minimum: 1
+      backend:
+        type: str
+        default: "aa_composition"
+        enum: ["aa_composition", "esm2"]
+      model:
+        type: str
+        default: "facebook/esm2_t6_8M_UR50D"
+      layer:
+        type: int
+        default: -1
+      batch_size:
+        type: int
+        default: 32
+        minimum: 1
+      max_residues:
+        type: int
+        default: 1022
+        minimum: 32
+      chunk_stride:
+        type: int
+        default: 0
+        minimum: 0
+      max_batch_residues:
+        type: int
+        default: 12000
+        minimum: 64
+      device:
+        type: str
+        default: "cpu"
+
+  evaluation_holdout:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: false
+      validated_faa:
+        type: str
+        default: "input/validated_precursors.faa"
+      window_nt:
+        type: int
+        default: 20000
+        minimum: 1
+      limit_gbks:
+        type: int
+        default: 0
+        minimum: 0
+      limit_loci:
+        type: int
+        default: 0
+        minimum: 0
+      method:
+        type: str
+        default: "identity_loo"
+        enum: ["identity_loo"]
+      cluster_hits:
+        type: bool
+        default: false

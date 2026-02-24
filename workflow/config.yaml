@@ -1,0 +1,151 @@
+seed: 42
+input_dir: "input"
+output_dir: "output"
+
+pipeline_core:
+  enabled: true
+
+genome_ingest:
+  enabled: true
+
+orf_harvesting:
+  enabled: true
+  min_aa: 20
+  max_aa: 300
+  include_cds: false
+  start_codons: ["ATG", "GTG", "TTG"]
+
+dataset:
+  enabled: true
+  lab_csv: "input/lab_core.csv"
+  min_core_aa: 6
+  window_up_nt: 90
+  window_down_nt: 90
+  nterm_extension_min_aa: 0
+  nterm_extension_max_aa: 1000000
+  cterm_extension_min_aa: 0
+  cterm_extension_max_aa: 1000000
+
+peptide_mapping:
+  enabled: true
+  source: "dataset"
+  query_tsv: null
+
+embeddings:
+  enabled: false
+  backend: "aa_composition"
+  model: "facebook/esm2_t6_8M_UR50D"
+  layer: -1
+  batch_size: 32
+  max_residues: 1022
+  chunk_stride: 0
+  max_batch_residues: 12000
+  device: "cpu"
+
+scoring:
+  enabled: true
+  hmm_enabled: false
+  rules_enabled: false
+  esm_enabled: false
+  hmm_profile: "input/classifier.hmm"
+  hmm_evalue_cutoff: 0.01
+  rules_profile: {}
+  rules_profile_path: null
+  esm_reference_pt: "input/holdout.pt"
+  esm_reference_ids: "input/holdout_ids.txt"
+  esm_top_n: 5
+
+ranking:
+  enabled: true
+  top_n: 0
+  min_rule_score: null
+  weights:
+    hmm_hit: 1.0
+    rule_score: 1.0
+    esm_similarity_score: 1.0
+
+genotyping:
+  enabled: false
+  mode: "variants_only"  # variants_only | emit_consensus_contigs
+  samples_tsv: "input/genotyping/samples.tsv"
+  reference_fna: "input/genotyping/reference.fna"
+  reference_gbk: null
+  mapper: "bwa"  # bwa | bowtie2
+  ploidy: 1
+  threads: 1
+  min_baseq: 20
+  min_mapq: 20
+  min_variant_qual: 20.0
+  min_variant_depth: 10
+  fixed_af_min: 0.9
+  mixed_af_min: 0.2
+  mixed_af_max: 0.8
+  repeat_window_nt: 200
+  repeat_depth_ratio: 3.0
+  low_mapping_rate_threshold: 0.8
+  high_unmapped_rate_threshold: 0.2
+  large_gap_threshold: 0.1
+  mixed_variant_fraction_warn: 0.1
+  consensus:
+    policy: "strict"  # strict | majority | iupac | N
+  effects:
+    enabled: false
+    scope: "cds"  # cds | six_frame | both
+  tools:
+    fastp: "fastp"
+    bwa: "bwa"
+    bowtie2: "bowtie2"
+    bowtie2_build: "bowtie2-build"
+    samtools: "samtools"
+    bcftools: "bcftools"
+
+codon_usage:
+  enabled: false
+  six_frame_highconf_min_aa: 90
+  six_frame_highconf_max_aa: 600
+
+conservation:
+  enabled: true
+  frameaware_enabled: false
+  shuffle_iterations: 50
+  shuffle_mode: "within_aa_permutation"
+  codon_usage_scope: "per_genome"
+  codon_usage_basis: "cds"
+  codon_usage_pseudocount: 1.0
+  frameaware_stop_policy: "strict_no_stop"
+  frameaware_null_basis: "core_frame0"
+  top_n: 50
+
+qc_validation:
+  enabled: true
+  top_n: 25
+
+reporting:
+  enabled: false
+  top_n: 50
+
+probe_validation:
+  enabled: false
+  positive_source: "dataset"
+  positive_faa: "input/validated_precursors.faa"
+  n_decoys: 2000
+  min_aa: 20
+  max_aa: 120
+  top_n: 5
+  backend: "aa_composition"
+  model: "facebook/esm2_t6_8M_UR50D"
+  layer: -1
+  batch_size: 32
+  max_residues: 1022
+  chunk_stride: 0
+  max_batch_residues: 12000
+  device: "cpu"
+
+evaluation_holdout:
+  enabled: false
+  validated_faa: "input/validated_precursors.faa"
+  window_nt: 20000
+  limit_gbks: 0
+  limit_loci: 0
+  method: "identity_loo"
+  cluster_hits: false

@@ -1,0 +1,7 @@
+biopython>=1.83
+numpy>=1.26
+pandas>=2.2
+PyYAML>=6.0
+snakemake>=9.0
+torch>=2.2
+transformers>=4.40,<5.0

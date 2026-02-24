@@ -1,0 +1,151 @@
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+torch = pytest.importorskip("torch")
+from workflow.scripts.score_esm import score_esm
+from workflow.scripts.score_hmm import score_hmm
+from workflow.scripts.score_rules import score_rules
+
+
+def _write_dataset(path: Path) -> None:
+    pd.DataFrame(
+        [
+            {
+                "candidate_id": "c1",
+                "peptide_seq": "GGGGCC",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 9,
+                "nt_end_core": 27,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a1",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 0,
+                "nt_end_window": 36,
+                "source_locus_id": "o1",
+            },
+            {
+                "candidate_id": "c2",
+                "peptide_seq": "MKT",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a2",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 0,
+                "nt_end_window": 18,
+                "source_locus_id": "o2",
+            },
+        ]
+    ).to_csv(path, sep="\t", index=False)
+
+
+def test_hmm_and_rules_scores_cover_all_candidates(tmp_path: Path) -> None:
+    dataset_tsv = tmp_path / "dataset.tsv"
+    hmm_profile = tmp_path / "classifier.hmm"
+    hmm_out = tmp_path / "hmm_scores.tsv"
+    rules_out = tmp_path / "rules_scores.tsv"
+    _write_dataset(dataset_tsv)
+    hmm_profile.write_text("HMMER3/f", encoding="utf-8")
+
+    score_hmm(dataset_tsv, hmm_out, hmm_profile)
+    score_rules(dataset_tsv, rules_out)
+
+    hmm = pd.read_csv(hmm_out, sep="\t")
+    rules = pd.read_csv(rules_out, sep="\t")
+
+    assert hmm["candidate_id"].tolist() == ["c1", "c2"]
+    assert rules["candidate_id"].tolist() == ["c1", "c2"]
+    assert set(hmm.columns) == {"candidate_id", "hmm_hit", "hmm_evalue", "hmm_bitscore"}
+    assert set(rules.columns) == {"candidate_id", "rule_score", "rule_failed_constraints", "rule_pass"}
+
+
+def test_rules_scores_support_profile_constraints(tmp_path: Path) -> None:
+    dataset_tsv = tmp_path / "dataset.tsv"
+    rules_out = tmp_path / "rules_scores.tsv"
+    _write_dataset(dataset_tsv)
+
+    score_rules(
+        dataset_tsv,
+        rules_out,
+        rules_profile={
+            "pass_threshold": 2.0,
+            "required_residues": ["C"],
+            "forbidden_motifs": ["KK"],
+            "motif_bonus": {"GGG": 1.0},
+        },
+    )
+    rules = pd.read_csv(rules_out, sep="\t")
+    by_id = {row["candidate_id"]: row for _, row in rules.iterrows()}
+
+    assert bool(by_id["c1"]["rule_pass"]) is True
+    assert bool(by_id["c2"]["rule_pass"]) is False
+    assert "missing_residue:C" in str(by_id["c2"]["rule_failed_constraints"])
+    assert "score_below_threshold" in str(by_id["c2"]["rule_failed_constraints"])
+
+
+def test_esm_scores_cover_all_candidates(tmp_path: Path) -> None:
+    query_pt = tmp_path / "query.pt"
+    query_ids = tmp_path / "query_ids.txt"
+    ref_pt = tmp_path / "ref.pt"
+    ref_ids = tmp_path / "ref_ids.txt"
+    out_tsv = tmp_path / "esm.tsv"
+
+    torch.save(torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=torch.float32), query_pt)
+    query_ids.write_text("c2\nc1\n", encoding="utf-8")
+    torch.save(torch.tensor([[1.0, 0.0]], dtype=torch.float32), ref_pt)
+    ref_ids.write_text("refA|locus=L1\n", encoding="utf-8")
+
+    score_esm(query_pt, query_ids, ref_pt, ref_ids, out_tsv, top_n=1)
+    esm = pd.read_csv(out_tsv, sep="\t")
+
+    assert esm["candidate_id"].tolist() == ["c1", "c2"]
+    assert len(esm) == 2
+    assert "esm_similarity_score" in esm.columns
+    assert "esm_best_match_id" in esm.columns
+    assert "esm_top_n_mean_similarity" in esm.columns
+
+
+def test_esm_top_n_grouped_scoring_uses_locus_groups(tmp_path: Path) -> None:
+    query_pt = tmp_path / "query.pt"
+    query_ids = tmp_path / "query_ids.txt"
+    ref_pt = tmp_path / "ref.pt"
+    ref_ids = tmp_path / "ref_ids.txt"
+    out_tsv = tmp_path / "esm.tsv"
+
+    # One candidate matches ref1/ref2 strongly (same locus) and ref3 weakly (different locus).
+    torch.save(torch.tensor([[1.0, 0.0]], dtype=torch.float32), query_pt)
+    query_ids.write_text("c1\n", encoding="utf-8")
+    torch.save(
+        torch.tensor(
+            [
+                [1.0, 0.0],   # locus L1 variant A
+                [0.9, 0.1],   # locus L1 variant B
+                [0.0, 1.0],   # locus L2
+            ],
+            dtype=torch.float32,
+        ),
+        ref_pt,
+    )
+    ref_ids.write_text("r1|locus=L1\nr2|locus=L1\nr3|locus=L2\n", encoding="utf-8")
+
+    score_esm(query_pt, query_ids, ref_pt, ref_ids, out_tsv, top_n=2)
+    esm = pd.read_csv(out_tsv, sep="\t")
+
+    row = esm.iloc[0]
+    assert row["esm_best_match_id"] == "r1|locus=L1"
+    assert float(row["esm_similarity_score"]) > 0.99
+    # top-2 grouped: mean(best L1, best L2) = mean(1.0, 0.0)
+    assert abs(float(row["esm_top_n_mean_similarity"]) - 0.5) < 1e-6

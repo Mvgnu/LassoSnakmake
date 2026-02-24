@@ -1,0 +1,2 @@
+sample_id	fastq_r1	fastq_r2
+s1	tests/fixtures/genotyping/s1_R1.fastq	tests/fixtures/genotyping/s1_R2.fastq

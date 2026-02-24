@@ -1,0 +1,118 @@
+---
+name: "snakemake-workflow-v2"
+description: "Authoritative mini-readme/spec index for the LabRotation-2026 Snakemake Pipeline v2"
+paths:
+  snakefile: "LabRotation-2026/Snakefile"
+  config: "LabRotation-2026/workflow/config.yaml"
+  config_schema: "LabRotation-2026/workflow/config.schema.yaml"
+  domains: "LabRotation-2026/specs/00-domains.md"
+  contracts: "LabRotation-2026/workflow/contracts/"
+  tests:
+    - "LabRotation-2026/tests/config.smoke.yaml"
+    - "LabRotation-2026/tests/fixtures/"
+    - "LabRotation-2026/tests/"
+exports:
+  - "tests/tmp/smoke_output/provenance/run_manifest.json"
+  - "tests/tmp/smoke_output/qc/qc_report.json"
+verification:
+  dry_run: ".venv/bin/python -m snakemake -n --configfile tests/config.smoke.yaml -- all"
+  e2e: ".venv/bin/python -m snakemake --cores 1 --configfile tests/config.smoke.yaml -- tests/tmp/smoke_output/qc/qc_report.json"
+  tests: ".venv/bin/python -m pytest -q"
+status: "active"
+---
+
+# LabRotation-2026 Pipeline v2 (Mini Readme)
+
+This file is the authoritative top-level index for the Snakemake pipeline specs.
+Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order in `specs/00-domains.md`.
+
+## What This Pipeline Is
+- End-to-end, config-gated Snakemake workflow for reproducible candidate discovery and validation.
+- Enumerates 6-frame ORFs beyond CDS, maps peptides back to genomic coordinates, ranks candidates, and evaluates conservation with empirical null models.
+- Supports an optional read-based genotyping truth layer (QC->mapping->variants->outliers) with optional consensus and protein-effect seams.
+- Enforces typed contracts, provenance manifests, and QC assertions to prevent silent drift.
+
+## Core Domains (Execution Spine)
+1. `pipeline_core`: config normalization + manifest/provenance
+2. `contracts`: shared schemas/validators/ID+coordinate conventions
+3. `genotyping` (optional): read-based bacterial genotyping truth layer + outlier tracking
+4. `genome_ingest`: canonical contig FASTA + contig metadata TSV
+5. `orf_harvesting`: 6-frame ORFs + SQLite index + peptide recurrence
+6. `peptide_mapping`: AA -> ORF/DNA occurrences + windows
+7. `dataset`: stable candidate set from lab anchors/motifs
+8. `embeddings`: deterministic embedding tensor + metadata
+9. `scoring`: HMM/rules/ESM modality scores
+10. `ranking`: deterministic merged ranking with tie-breaks
+11. `conservation`: recurrence/identity + codon-shuffle empirical nulls
+12. `qc_validation`: cross-domain contract and consistency checks
+13. `reporting`: human-readable report bundle
+
+## Optional Domains
+- `conservation_frameaware`: translated survival+identity metrics on occurrence frames
+- `probe_validation`: stochastic positive-vs-decoy probe checks
+- `evaluation_holdout`: leave-one-accession-out holdout benchmark with deterministic optional hit clustering
+- `codon_usage`: organism-derived codon usage profiles for weighted conservation nulls
+- `genotyping`: read-level sample manifest/QC/mapping/variants/outliers, optional consensus and variant effects
+
+## Non-Negotiable Invariants
+- Config gating must not break DAG resolution.
+- IDs are stable (`candidate_id`, `orf_id`, `peptide_hash`).
+- Coordinates are 0-based half-open (`[start,end)`), strand stored separately.
+- Outputs are deterministically sorted.
+- Null-model RNG is deterministic (`config.seed` + derived per-candidate/per-iteration seeds).
+- Domain interfaces are contract-validated (TSV/FASTA/SQLite/JSON).
+
+## Conservation Null Modes
+- `within_aa_permutation` (default): preserves per-AA codon multiset.
+- `synonymous_replacement`: uniform synonymous replacement.
+- `weighted_synonymous_replacement` (opt-in): weighted synonymous replacement from `codon_usage.json`.
+  - Requires: `codon_usage.enabled=true`
+  - Key knobs:
+    - `conservation.codon_usage_scope`: `per_genome` | `global`
+    - `conservation.codon_usage_basis`: `cds` | `six_frame_highconf`
+    - `conservation.codon_usage_pseudocount`: smoothing
+
+## Embeddings Notes
+- `embeddings.backend=esm2` uses masked-residue pooling and requires HuggingFace `transformers`.
+- Long sequence embedding is native (`workflow/scripts/esm_long_embedder.py`).
+- `aa_composition` backend uses a fixed 20-AA basis and is deterministic.
+
+## Holdout Evaluation Notes
+- Enabled with `evaluation_holdout.enabled=true`.
+- Produces deterministic cases and Top-K artifacts:
+  - `output/bench/holdout/holdout_cases.tsv`
+  - `output/bench/holdout/identity/holdout_topk.tsv`
+  - `output/bench/holdout/identity/holdout_summary.json`
+  - `output/bench/holdout/bench_compare.json`
+- Optional deterministic dedupe-by-sequence ranking behavior:
+  - `evaluation_holdout.cluster_hits=true`
+
+## Genotyping Notes
+- Enabled with `genotyping.enabled=true`.
+- Uses established tools through deterministic wrappers:
+  - `fastp` (raw QC/filtering)
+  - `bwa` or `bowtie2` (mapping)
+  - `samtools` (post-map QC/depth)
+  - `bcftools` (haploid calling + normalization)
+- Pairing source of truth is `samples.tsv` (`fastq_r1`/`fastq_r2`), not `/1` `/2` suffix parsing.
+- Designed as a truth layer with explicit uncertainty states:
+  - `call_state in {fixed_alt, mixed, ambiguous}`
+- Outliers are explicit artifacts, not implicit assumptions:
+  - mapping/unmapped anomalies, repeat-heavy regions, mixed-population signals
+- Optional consensus mode can emit contigs in genome_ingest contract shape for downstream ORF reuse.
+- Optional variant-to-proteome effects output is contractized (`variant_effects.tsv`).
+
+## Quick Verification
+- Dry-run full smoke DAG:
+  - `.venv/bin/python -m snakemake -n --configfile tests/config.smoke.yaml -- all`
+- Run smoke target to QC:
+  - `.venv/bin/python -m snakemake --cores 1 --configfile tests/config.smoke.yaml -- tests/tmp/smoke_output/qc/qc_report.json`
+- Run full test suite:
+  - `.venv/bin/python -m pytest -q`
+
+## Where To Change What
+- Domain map/order: `specs/00-domains.md`
+- Domain contracts/behavior: `specs/*.spec.md`
+- Workflow wiring: `Snakefile` + `workflow/rules/*.smk`
+- Contract validators: `workflow/contracts/*`
+- End-to-end and domain tests: `tests/*`

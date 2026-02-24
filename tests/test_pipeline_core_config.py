@@ -1,0 +1,228 @@
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from workflow.scripts.validate_config import normalize_config
+
+
+def _load_yaml(path: Path) -> dict:
+    with path.open("r", encoding="utf-8") as handle:
+        return yaml.safe_load(handle) or {}
+
+
+def test_normalize_config_accepts_smoke_config() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    smoke = _load_yaml(Path("tests/config.smoke.yaml"))
+    normalized = normalize_config(smoke, schema)
+    assert normalized["dataset"]["enabled"] is True
+    assert normalized["ranking"]["enabled"] is True
+
+
+def test_normalize_config_rejects_invalid_domain_dependency() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["dataset"]["enabled"] = False
+    invalid["ranking"]["enabled"] = True
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_conservation_without_mapping() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["peptide_mapping"]["enabled"] = False
+    invalid["conservation"]["enabled"] = True
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_esm_without_embeddings() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["scoring"]["enabled"] = True
+    invalid["scoring"]["esm_enabled"] = True
+    invalid["embeddings"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_frameaware_when_conservation_disabled() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["conservation"]["enabled"] = False
+    invalid["conservation"]["frameaware_enabled"] = True
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_invalid_frameaware_null_basis() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["conservation"]["frameaware_null_basis"] = "bad_basis"
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_query_mapping_without_query_tsv() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["peptide_mapping"]["enabled"] = True
+    invalid["peptide_mapping"]["source"] = "query"
+    invalid["peptide_mapping"]["query_tsv"] = None
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_probe_dataset_source_without_dataset() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["probe_validation"]["enabled"] = True
+    invalid["probe_validation"]["positive_source"] = "dataset"
+    invalid["dataset"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_probe_fasta_source_without_path() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["probe_validation"]["enabled"] = True
+    invalid["probe_validation"]["positive_source"] = "fasta"
+    invalid["probe_validation"]["positive_faa"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_probe_without_orf_harvesting() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["probe_validation"]["enabled"] = True
+    invalid["orf_harvesting"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_invalid_dataset_nterm_extension_range() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["dataset"]["nterm_extension_min_aa"] = 3
+    invalid["dataset"]["nterm_extension_max_aa"] = 2
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_invalid_dataset_cterm_extension_range() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["dataset"]["cterm_extension_min_aa"] = 4
+    invalid["dataset"]["cterm_extension_max_aa"] = 1
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_evaluation_holdout_without_orf_harvesting() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("evaluation_holdout", {})
+    invalid["evaluation_holdout"]["enabled"] = True
+    invalid["orf_harvesting"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_evaluation_holdout_without_validated_faa() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("evaluation_holdout", {})
+    invalid["evaluation_holdout"]["enabled"] = True
+    invalid["evaluation_holdout"]["validated_faa"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_weighted_conservation_without_codon_usage_enabled() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["conservation"]["enabled"] = True
+    invalid["conservation"]["shuffle_mode"] = "weighted_synonymous_replacement"
+    invalid.setdefault("codon_usage", {})
+    invalid["codon_usage"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_codon_usage_six_frame_without_orf_harvesting() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("codon_usage", {})
+    invalid["codon_usage"]["enabled"] = True
+    invalid["conservation"]["codon_usage_basis"] = "six_frame_highconf"
+    invalid["orf_harvesting"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_invalid_codon_usage_six_frame_range() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("codon_usage", {})
+    invalid["codon_usage"]["enabled"] = True
+    invalid["codon_usage"]["six_frame_highconf_min_aa"] = 700
+    invalid["codon_usage"]["six_frame_highconf_max_aa"] = 600
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_genotyping_without_required_paths() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("genotyping", {})
+    invalid["genotyping"]["enabled"] = True
+    invalid["genotyping"]["samples_tsv"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_invalid_genotyping_af_thresholds() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("genotyping", {})
+    invalid["genotyping"]["enabled"] = True
+    invalid["genotyping"]["mixed_af_min"] = 0.7
+    invalid["genotyping"]["mixed_af_max"] = 0.8
+    invalid["genotyping"]["fixed_af_min"] = 0.75
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_genotyping_effects_without_reference_gbk() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("genotyping", {})
+    invalid["genotyping"]["enabled"] = True
+    invalid["genotyping"]["reference_gbk"] = None
+    invalid.setdefault("genotyping", {}).setdefault("effects", {})
+    invalid["genotyping"]["effects"]["enabled"] = True
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)

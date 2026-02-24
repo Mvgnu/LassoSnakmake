@@ -1,0 +1,100 @@
+---
+name: "domains"
+description: "Authoritative domain list for the LabRotation-2026 Pipeline (v2)"
+status: "active"
+---
+
+# Domains
+
+LabRotation-2026 is structured into decoupled Snakemake modules governed by `config.yaml` activation gates.
+v2 introduces **contracts**, **DNA/ORF mapping**, **QC**, and **provenance** as first-class domains to make the
+pipeline e2e verifiable and reproducible.
+
+## Domain List (Ordered By Execution / Dependency)
+
+0. `pipeline_core` (`workflow/Snakefile`, `workflow/rules/pipeline_core.smk`):
+   - Loads/validates config, includes gated domains, writes run manifest + provenance.
+1. `contracts` (`workflow/contracts/*`):
+   - Typed schemas + validators for TSV/FASTA/SQLite contracts; shared IDs/coordinate conventions.
+2. `genotyping` (`workflow/rules/genotyping.smk`, optional):
+   - Read-based QC -> mapping -> post-map QC -> variant calling/filtering with explicit outlier tracking.
+   - Integrates `fastp`, `bwa|bowtie2`, `samtools`, and `bcftools` via deterministic wrappers.
+   - Optional consensus-contig emission in genome_ingest contract shape for downstream reuse.
+3. `genome_ingest` (`workflow/rules/genome_ingest.smk`):
+   - Canonicalizes inputs (GBK/FASTA) into stable contig FASTA + metadata for downstream coordinate extraction.
+4. `orf_harvesting` (`workflow/rules/orf_harvesting.smk`):
+   - Enumerates ORFs beyond CDS (6 frames) + optional CDS extraction, indexes in SQLite, emits recurrence tables.
+5. `peptide_mapping` (`workflow/rules/peptide_mapping.smk`):
+   - Given AA sequences (queries or candidate peptides), finds all encoding ORFs + DNA windows (alt starts/leaders/fragments).
+6. `dataset` (`workflow/rules/dataset.smk`):
+   - Anchors around lab motifs, emits precursor candidates with stable IDs + coordinate pointers into genomes/ORFs.
+   - Supports configurable N/C-term extension gating (`0` or configured min/max AA range per side).
+7. `embeddings` (`workflow/rules/embeddings.smk`):
+   - Computes ESM embeddings with deterministic ordering + metadata.
+   - Includes native long-sequence chunking/masking utility (`workflow/scripts/esm_long_embedder.py`).
+8. `scoring` (`workflow/rules/scoring.smk`):
+   - Multi-modal scoring (HMM / rules / ESM similarity) emitting contract TSVs keyed by candidate_id.
+   - ESM scoring includes grouped Top-N mean by `locus=` reference metadata.
+   - Rules scoring supports profile-driven constraints (`scoring.rules_profile` / `scoring.rules_profile_path`).
+9. `ranking` (`workflow/rules/ranking.smk`):
+   - Joins scoring tables, applies configurable weights/filters, emits ranked candidates with stable tie-breaks.
+10. `codon_usage` (`workflow/rules/codon_usage.smk`, optional):
+   - Builds organism-derived codon-usage probability profiles from configured basis (`cds` or `six_frame_highconf`).
+   - Exports deterministic `codon_usage.json` consumed by weighted conservation nulls.
+11. `conservation` (`workflow/rules/conservation.smk`):
+   - Empirical null distributions (codon shuffles) + cross-genome mapping from peptide_mapping outputs.
+   - Default null shuffle mode preserves per-AA codon multisets (`within_aa_permutation`), with explicit fallback mode (`synonymous_replacement`).
+   - Optional weighted null (`weighted_synonymous_replacement`) consumes codon usage profiles with explicit scope (`per_genome` or `global`).
+12. `conservation_frameaware` (`workflow/scripts/check_conservation_frameaware.py`, optional):
+   - Optional frame-aware translated survival/identity metrics in a separate output contract.
+   - Uses explicit 0-based frame offsets and configurable stop/null policies (`conservation.frameaware_stop_policy`, `conservation.frameaware_null_basis`).
+13. `probe_validation` (`workflow/rules/probe_validation.smk`, optional):
+   - Optional stochastic probe benchmark (positives vs sampled ORF decoys) with pluggable embedding backend.
+14. `evaluation_holdout` (`workflow/rules/evaluation_holdout.smk`, optional):
+   - Optional leave-one-accession-out holdout benchmarking domain producing deterministic case tables and method-comparable Top-K artifacts.
+   - Supports deterministic optional hit clustering via `evaluation_holdout.cluster_hits`.
+   - Must remain config-gated and excluded from default core analysis targets unless explicitly enabled.
+15. `qc_validation` (`workflow/rules/qc_validation.smk`):
+   - Cross-domain assertions: IDs unique, join keys consistent, dims match, determinism checks, manifest completeness.
+16. `reporting` (`workflow/rules/reporting.smk`):
+   - Human-facing report bundle (HTML/TSV summaries) derived from ranked + conservation outputs.
+
+## Cross-Domain Rules (v2)
+
+### R1: Config-gated modules
+- A domain is included only if `config.<domain>.enabled` is true (or implicitly required by downstream enabled domains).
+- Disabling a domain must not break DAG resolution; instead:
+  - its downstream consumers must either also be gated off, or
+  - accept missing inputs explicitly (e.g. ranking can run with 0 score TSVs).
+
+### R2: Contracts as API
+- Every domain output is defined by a contract:
+  - TSV schema (columns + types)
+  - FASTA header schema
+  - SQLite tables (if applicable)
+- Scripts must validate inputs/outputs using `contracts` helpers.
+
+### R3: Stable IDs
+- `candidate_id` is a stable primary key across dataset → embeddings → scoring → ranking → conservation.
+- `orf_id` and `peptide_hash` are stable across orf_harvesting + peptide_mapping.
+
+### R4: Coordinate conventions (non-negotiable)
+- Nucleotide coordinates are **0-based, half-open**: `[nt_start, nt_end)`, in **forward contig coordinates**.
+- Strand is recorded separately (`+` or `-`).
+- Frame is 0/1/2 within the strand translation.
+
+### R5: Determinism & reproducibility
+- All scripts must:
+  - sort outputs deterministically (tie-break by candidate_id / orf_id)
+  - seed RNG from `config.seed` + derived per-candidate/per-iteration seeds
+  - write a run manifest that includes:
+    - config hash
+    - input checksums
+    - tool versions
+    - rule benchmarks (optional but recommended)
+
+### R6: E2E verification
+- Repo must include:
+  - `tests/fixtures/` minimal GBKs (or FASTA+GFF) with known truth
+  - `tests/config.smoke.yaml`
+  - a smoke DAG target that runs end-to-end and validates QC outputs

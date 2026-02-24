@@ -1,0 +1,77 @@
+seed: 42
+input_dir: "tests/fixtures/gbk"
+output_dir: "tests/tmp/smoke_output"
+
+pipeline_core:
+  enabled: true
+
+genome_ingest:
+  enabled: true
+
+orf_harvesting:
+  enabled: true
+  min_aa: 2
+  max_aa: 60
+  include_cds: false
+
+dataset:
+  enabled: true
+  lab_csv: "tests/fixtures/lab_core.csv"
+  min_core_aa: 2
+  window_up_nt: 12
+  window_down_nt: 12
+
+peptide_mapping:
+  enabled: true
+
+embeddings:
+  enabled: false
+
+scoring:
+  enabled: false
+  hmm_enabled: false
+  rules_enabled: false
+  esm_enabled: false
+
+ranking:
+  enabled: true
+  top_n: 0
+  min_rule_score: null
+  weights:
+    hmm_hit: 1.0
+    rule_score: 1.0
+    esm_similarity_score: 1.0
+
+codon_usage:
+  enabled: false
+  six_frame_highconf_min_aa: 90
+  six_frame_highconf_max_aa: 600
+
+conservation:
+  enabled: true
+  frameaware_enabled: false
+  shuffle_iterations: 20
+  shuffle_mode: "within_aa_permutation"
+  codon_usage_scope: "per_genome"
+  codon_usage_basis: "cds"
+  codon_usage_pseudocount: 1.0
+  top_n: 50
+
+qc_validation:
+  enabled: true
+  top_n: 25
+
+reporting:
+  enabled: false
+
+probe_validation:
+  enabled: false
+
+evaluation_holdout:
+  enabled: false
+  validated_faa: "tests/fixtures/validated_precursors.faa"
+  window_nt: 500
+  limit_gbks: 0
+  limit_loci: 0
+  method: "identity_loo"
+  cluster_hits: false

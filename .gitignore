@@ -1,1 +1,17 @@
 .local
+.DS_Store
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Snakemake/runtime artifacts
+.snakemake/
+logs/
+output/
+output_esm8m/
+tests/tmp/
+
+# Large or generated local datasets
+GCF*

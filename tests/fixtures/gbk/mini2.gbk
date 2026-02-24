@@ -1,0 +1,14 @@
+LOCUS       MINI2                     39 bp    DNA     linear   BCT 01-JAN-2000
+DEFINITION  Synthetic mini genome 2.
+ACCESSION   MINI2
+VERSION     MINI2.1
+KEYWORDS    .
+SOURCE      synthetic construct
+  ORGANISM  synthetic construct
+            other sequences; artificial sequences.
+FEATURES             Location/Qualifiers
+     source          1..39
+                     /organism="synthetic construct"
+ORIGIN
+        1 gggatgaaaa cctaatttgg gatggaagaa taacccggg
+//

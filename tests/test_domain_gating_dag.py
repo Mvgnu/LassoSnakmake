@@ -1,0 +1,145 @@
+
+import subprocess
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+VENV_PYTHON = REPO_ROOT / ".venv/bin/python"
+
+
+def _run_dryrun(config_path: Path) -> None:
+    subprocess.run(
+        [
+            str(VENV_PYTHON),
+            "-m",
+            "snakemake",
+            "-n",
+            "--configfile",
+            str(config_path),
+            "--",
+            "all",
+        ],
+        cwd=REPO_ROOT,
+        check=True,
+    )
+
+
+def test_dag_resolves_when_mapping_and_conservation_disabled(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["peptide_mapping"]["enabled"] = False
+    cfg["conservation"]["enabled"] = False
+    cfg["qc_validation"]["enabled"] = True
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_when_scoring_disabled(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["scoring"]["enabled"] = False
+    cfg["ranking"]["enabled"] = True
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_in_query_mapping_mode_without_dataset(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["dataset"]["enabled"] = False
+    cfg["ranking"]["enabled"] = False
+    cfg["conservation"]["enabled"] = False
+    cfg["qc_validation"]["enabled"] = False
+    cfg["peptide_mapping"]["enabled"] = True
+    cfg["peptide_mapping"]["source"] = "query"
+    cfg["peptide_mapping"]["query_tsv"] = "tests/fixtures/queries.tsv"
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_optional_frameaware_conservation(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["conservation"]["enabled"] = True
+    cfg["conservation"]["frameaware_enabled"] = True
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_optional_probe_validation(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["probe_validation"]["enabled"] = True
+    cfg["probe_validation"]["positive_source"] = "dataset"
+    cfg["probe_validation"]["backend"] = "aa_composition"
+    cfg["conservation"]["enabled"] = False
+    cfg["qc_validation"]["enabled"] = False
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_optional_evaluation_holdout(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["evaluation_holdout"] = {
+        "enabled": True,
+        "validated_faa": "tests/fixtures/validated_precursors.faa",
+        "window_nt": 1000,
+        "limit_gbks": 0,
+        "limit_loci": 0,
+        "method": "identity_loo",
+    }
+    cfg["qc_validation"]["enabled"] = False
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_weighted_conservation_and_codon_usage(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg.setdefault("codon_usage", {})
+    cfg["codon_usage"]["enabled"] = True
+    cfg["conservation"]["enabled"] = True
+    cfg["conservation"]["shuffle_mode"] = "weighted_synonymous_replacement"
+    cfg["conservation"]["codon_usage_scope"] = "per_genome"
+    cfg["conservation"]["codon_usage_basis"] = "cds"
+    cfg["qc_validation"]["enabled"] = False
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_optional_genotyping_domain(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg.setdefault("genotyping", {})
+    cfg["genotyping"]["enabled"] = True
+    cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg["genotyping"]["reference_gbk"] = None
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)

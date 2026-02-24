@@ -1,0 +1,111 @@
+import glob
+
+
+configfile: "workflow/config.yaml"
+
+
+def domain_enabled(domain: str, default: bool = True) -> bool:
+    value = config.get(domain)
+    if isinstance(value, dict):
+        return bool(value.get("enabled", default))
+    if isinstance(value, bool):
+        return value
+    return default
+
+
+def conservation_frameaware_enabled() -> bool:
+    conservation_cfg = config.get("conservation", {})
+    if not isinstance(conservation_cfg, dict):
+        return False
+    return bool(conservation_cfg.get("frameaware_enabled", False))
+
+
+def conservation_weighted_codon_usage_enabled() -> bool:
+    conservation_cfg = config.get("conservation", {})
+    if not isinstance(conservation_cfg, dict):
+        return False
+    if not bool(conservation_cfg.get("enabled", True)):
+        return False
+    return str(conservation_cfg.get("shuffle_mode", "within_aa_permutation")) == "weighted_synonymous_replacement"
+
+
+INPUT_DIR = config.get("input_dir", "input")
+OUTPUT_DIR = config.get("output_dir", "output")
+GBK_FILES = sorted(glob.glob(f"{INPUT_DIR}/*.gbk"))
+
+
+include: "workflow/rules/pipeline_core.smk"
+
+if domain_enabled("genotyping", False):
+    include: "workflow/rules/genotyping.smk"
+
+if domain_enabled("genome_ingest", True):
+    include: "workflow/rules/genome_ingest.smk"
+
+if domain_enabled("orf_harvesting", True):
+    include: "workflow/rules/orf_harvesting.smk"
+
+if domain_enabled("dataset", True):
+    include: "workflow/rules/dataset.smk"
+
+if domain_enabled("embeddings", False):
+    include: "workflow/rules/embeddings.smk"
+
+if domain_enabled("scoring", True):
+    include: "workflow/rules/scoring.smk"
+
+if domain_enabled("ranking", True):
+    include: "workflow/rules/ranking.smk"
+
+if domain_enabled("codon_usage", False) or conservation_weighted_codon_usage_enabled():
+    include: "workflow/rules/codon_usage.smk"
+
+if domain_enabled("peptide_mapping", True):
+    include: "workflow/rules/peptide_mapping.smk"
+
+if domain_enabled("conservation", True):
+    include: "workflow/rules/conservation.smk"
+
+if domain_enabled("qc_validation", True):
+    include: "workflow/rules/qc_validation.smk"
+
+if domain_enabled("reporting", False):
+    include: "workflow/rules/reporting.smk"
+
+if domain_enabled("probe_validation", False):
+    include: "workflow/rules/probe_validation.smk"
+
+if domain_enabled("evaluation_holdout", False):
+    include: "workflow/rules/evaluation_holdout.smk"
+
+
+def all_targets() -> list[str]:
+    targets = [f"{OUTPUT_DIR}/provenance/run_manifest.json"]
+
+    if domain_enabled("genotyping", False):
+        targets.append(f"{OUTPUT_DIR}/genotyping/summary/genotyping_report.json")
+    if domain_enabled("ranking", True):
+        targets.append(f"{OUTPUT_DIR}/scoring/ranked_candidates.tsv")
+    if domain_enabled("peptide_mapping", True):
+        targets.append(f"{OUTPUT_DIR}/mapping/candidate_occurrences.tsv")
+    if domain_enabled("conservation", True):
+        targets.append(f"{OUTPUT_DIR}/conservation/conservation_metrics.tsv")
+        if conservation_frameaware_enabled():
+            targets.append(f"{OUTPUT_DIR}/conservation/conservation_frameaware_metrics.tsv")
+    if domain_enabled("codon_usage", False):
+        targets.append(f"{OUTPUT_DIR}/genomes/codon_usage.json")
+    if domain_enabled("qc_validation", True):
+        targets.append(f"{OUTPUT_DIR}/qc/qc_report.json")
+    if domain_enabled("reporting", False):
+        targets.append(f"{OUTPUT_DIR}/reporting/report.html")
+    if domain_enabled("probe_validation", False):
+        targets.append(f"{OUTPUT_DIR}/probe/stochastic_probe_summary.json")
+    if domain_enabled("evaluation_holdout", False):
+        targets.append(f"{OUTPUT_DIR}/bench/holdout/bench_compare.json")
+
+    return targets
+
+
+rule all:
+    input:
+        all_targets()
