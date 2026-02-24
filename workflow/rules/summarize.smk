@@ -5,5 +5,7 @@ rule summarize_orfs:
         tsv=f"{OUTPUT_DIR}/orf_summary.tsv",
     log:
         "logs/summarize_orfs.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/summarize_orfs.py"

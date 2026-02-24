@@ -78,5 +78,7 @@ rule qc_validate:
         top_n=config.get("qc_validation", {}).get("top_n", 25),
     log:
         "logs/qc_validate.log",
+    conda:
+        "../envs/embeddings.yaml",
     script:
         "../scripts/qc_validate.py"

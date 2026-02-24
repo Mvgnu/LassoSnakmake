@@ -7,5 +7,7 @@ rule report_orfs:
         "logs/report_orfs.log",
     params:
         min_reporting_genomes=2,
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/report_orfs.py"

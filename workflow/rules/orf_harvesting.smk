@@ -14,6 +14,8 @@ rule extract_orfs:
         start_codons=config.get("orf_harvesting", {}).get("start_codons", ["ATG", "GTG", "TTG"]),
     log:
         "logs/extract_orfs.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/extract_orfs.py"
 
@@ -27,5 +29,7 @@ rule index_orfs:
         recurrence_tsv=f"{OUTPUT_DIR}/orfs/peptide_recurrence.tsv",
     log:
         "logs/index_orfs.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/index_orfs.py"

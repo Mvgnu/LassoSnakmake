@@ -9,6 +9,8 @@ rule score_hmm:
         evalue_cutoff=config.get("scoring", {}).get("hmm_evalue_cutoff", 0.01),
     log:
         "logs/score_hmm.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/score_hmm.py"
 
@@ -24,6 +26,8 @@ rule score_rules:
         rules_profile_path=config.get("scoring", {}).get("rules_profile_path", None),
     log:
         "logs/score_rules.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/score_rules.py"
 
@@ -41,5 +45,7 @@ rule score_esm:
         top_n=config.get("scoring", {}).get("esm_top_n", 5),
     log:
         "logs/score_esm.log",
+    conda:
+        "../envs/embeddings.yaml",
     script:
         "../scripts/score_esm.py"

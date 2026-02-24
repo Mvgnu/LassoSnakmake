@@ -5,5 +5,7 @@ rule index_orfs:
         db=f"{OUTPUT_DIR}/orf_index.sqlite",
     log:
         "logs/index_orfs.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/index_orfs.py"

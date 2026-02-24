@@ -17,5 +17,7 @@ rule generate_dataset:
         cterm_extension_max_aa=config.get("dataset", {}).get("cterm_extension_max_aa", 1000000),
     log:
         "logs/generate_dataset.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/generate_dataset.py"

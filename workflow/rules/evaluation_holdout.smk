@@ -13,6 +13,8 @@ rule make_holdout_cases:
         limit_loci=config.get("evaluation_holdout", {}).get("limit_loci", 0),
     log:
         "logs/make_holdout_cases.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/make_holdout_cases.py"
 
@@ -33,6 +35,8 @@ rule run_holdout_identity:
         cluster_hits=config.get("evaluation_holdout", {}).get("cluster_hits", False),
     log:
         "logs/run_holdout_identity.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/run_holdout_identity.py"
 
@@ -46,5 +50,7 @@ rule compare_holdout_methods:
         compare_json=f"{OUTPUT_DIR}/bench/holdout/bench_compare.json",
     log:
         "logs/compare_holdout.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/compare_holdout.py"

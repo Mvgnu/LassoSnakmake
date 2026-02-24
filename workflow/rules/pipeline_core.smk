@@ -4,6 +4,8 @@ rule validate_config:
     params:
         schema="workflow/config.schema.yaml",
         config_obj=config,
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/validate_config.py"
 
@@ -28,5 +30,7 @@ rule write_manifest:
             str(config.get("genotyping", {}).get("reference_fna", "")),
             str(config.get("genotyping", {}).get("reference_gbk", "")),
         ],
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/write_manifest.py"

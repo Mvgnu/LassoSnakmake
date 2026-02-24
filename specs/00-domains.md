@@ -98,3 +98,10 @@ pipeline e2e verifiable and reproducible.
   - `tests/fixtures/` minimal GBKs (or FASTA+GFF) with known truth
   - `tests/config.smoke.yaml`
   - a smoke DAG target that runs end-to-end and validates QC outputs
+
+### R7: Environment reproducibility
+- Rules must declare `conda:` environments for reproducible execution under `snakemake --use-conda`.
+- Shared environment contracts:
+  - `workflow/envs/core.yaml` for non-embedding Python domains
+  - `workflow/envs/embeddings.yaml` for torch/transformers-dependent domains
+  - `workflow/envs/genotyping.yaml` for read-mapping/variant-calling toolchain domains

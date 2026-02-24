@@ -22,5 +22,7 @@ rule rank_candidates:
         weights=config.get("ranking", {}).get("weights", {}),
     log:
         "logs/rank_candidates.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/rank_candidates.py"

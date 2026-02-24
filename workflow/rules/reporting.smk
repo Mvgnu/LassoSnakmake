@@ -15,5 +15,7 @@ rule generate_report_bundle:
         top_n=config.get("reporting", {}).get("top_n", 50),
     log:
         "logs/generate_report_bundle.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/generate_report.py"

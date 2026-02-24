@@ -5,12 +5,18 @@ paths:
   current:
     - "workflow/Snakefile"
     - "workflow/rules/pipeline_core.smk"
+    - "workflow/envs/core.yaml"
+    - "workflow/envs/embeddings.yaml"
+    - "workflow/envs/genotyping.yaml"
     - "workflow/scripts/validate_config.py"
     - "workflow/scripts/write_manifest.py"
     - "config.yaml"
   target:
     - "workflow/Snakefile"
     - "workflow/rules/pipeline_core.smk"
+    - "workflow/envs/core.yaml"
+    - "workflow/envs/embeddings.yaml"
+    - "workflow/envs/genotyping.yaml"
     - "workflow/scripts/validate_config.py"
     - "workflow/scripts/write_manifest.py"
     - "workflow/config.schema.yaml"
@@ -38,6 +44,7 @@ status: "active"
 - The pipeline must always emit `output/provenance/run_manifest.json` even on partial runs.
 - Config is normalized (defaults applied, types validated) before downstream domains read it.
 - Domain rules should include `run_manifest.json` as an input dependency so partial target invocations still materialize provenance.
+- Domain rules should bind reproducible conda environments (`conda:`) so the full DAG is runnable with `snakemake --use-conda`.
 
 ## Output Contract
 `run_manifest.json` must include:

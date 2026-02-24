@@ -18,5 +18,7 @@ rule build_codon_usage:
         genetic_table=11,
     log:
         "logs/build_codon_usage.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/build_codon_usage.py"

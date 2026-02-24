@@ -7,5 +7,7 @@ rule ingest_genomes:
         contigs_tsv=f"{OUTPUT_DIR}/genomes/contigs.tsv",
     log:
         "logs/ingest_genomes.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/ingest_genomes.py"

@@ -61,6 +61,12 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 - Outputs are deterministically sorted.
 - Null-model RNG is deterministic (`config.seed` + derived per-candidate/per-iteration seeds).
 - Domain interfaces are contract-validated (TSV/FASTA/SQLite/JSON).
+- Rules are conda-bound for reproducible execution (`snakemake --use-conda`).
+
+## Environment Contracts
+- `workflow/envs/core.yaml`: baseline pipeline Python stack for non-embedding domains.
+- `workflow/envs/embeddings.yaml`: torch + transformers stack for embeddings/probe/ESM scoring + QC with embedding checks.
+- `workflow/envs/genotyping.yaml`: genotyping toolchain (`fastp`, `bwa`/`bowtie2`, `samtools`, `bcftools`) plus Python stack.
 
 ## Conservation Null Modes
 - `within_aa_permutation` (default): preserves per-AA codon multiset.

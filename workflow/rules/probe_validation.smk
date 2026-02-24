@@ -26,5 +26,7 @@ rule stochastic_probe_decoys:
         seed=config.get("seed", 42),
     log:
         "logs/stochastic_probe_decoys.log",
+    conda:
+        "../envs/embeddings.yaml",
     script:
         "../scripts/stochastic_probe_decoys.py"

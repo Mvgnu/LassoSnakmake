@@ -15,5 +15,7 @@ rule map_peptides_to_orfs:
         "logs/map_peptides_to_orfs.log",
     params:
         source=config.get("peptide_mapping", {}).get("source", "dataset"),
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/map_peptides_to_orfs.py"

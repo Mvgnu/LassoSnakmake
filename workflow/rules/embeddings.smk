@@ -19,5 +19,7 @@ rule embed_candidates:
         seed=config.get("seed", 42),
     log:
         "logs/embed_candidates.log",
+    conda:
+        "../envs/embeddings.yaml",
     script:
         "../scripts/embed_candidates.py"

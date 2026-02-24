@@ -18,6 +18,8 @@ rule check_conservation:
         codon_usage_scope=config.get("conservation", {}).get("codon_usage_scope", "per_genome"),
     log:
         "logs/check_conservation.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/check_conservation.py"
 
@@ -44,5 +46,7 @@ rule check_conservation_frameaware:
         null_basis=config.get("conservation", {}).get("frameaware_null_basis", "core_frame0"),
     log:
         "logs/check_conservation_frameaware.log",
+    conda:
+        "../envs/core.yaml",
     script:
         "../scripts/check_conservation_frameaware.py"
