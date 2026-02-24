@@ -94,6 +94,8 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
   - `bwa` or `bowtie2` (mapping)
   - `samtools` (post-map QC/depth)
   - `bcftools` (haploid calling + normalization)
+- Reproducible env definition for this domain:
+  - `workflow/envs/genotyping.yaml` (used by genotyping rules with `--use-conda`)
 - Pairing source of truth is `samples.tsv` (`fastq_r1`/`fastq_r2`), not `/1` `/2` suffix parsing.
 - Designed as a truth layer with explicit uncertainty states:
   - `call_state in {fixed_alt, mixed, ambiguous}`

@@ -4,6 +4,7 @@ description: "Authoritative read-based bacterial genotyping (QC->mapping->varian
 paths:
   current:
     - "workflow/rules/genotyping.smk"
+    - "workflow/envs/genotyping.yaml"
     - "workflow/scripts/genotyping/normalize_samples.py"
     - "workflow/scripts/genotyping/qc_reads.py"
     - "workflow/scripts/genotyping/map_reads.py"
@@ -15,6 +16,7 @@ paths:
     - "workflow/scripts/genotyping/variant_to_proteome.py (optional)"
   target:
     - "workflow/rules/genotyping.smk"
+    - "workflow/envs/genotyping.yaml"
     - "workflow/scripts/genotyping/*"
 exports:
   - "output/genotyping/samples.normalized.tsv"
@@ -52,6 +54,9 @@ status: "active"
   - mapping: `bwa mem` or `bowtie2`
   - post-map QC/depth: `samtools`
   - variant calling/normalization: `bcftools mpileup/call/norm/view`
+- Dependency management:
+  - canonical conda environment: `workflow/envs/genotyping.yaml`
+  - genotyping rules bind this env to support reproducible execution with `snakemake --use-conda`
 - Track outliers explicitly instead of inferring hidden causes:
   - low mapping, high unmapped, coverage gaps, repeat-heavy regions, mixed population signals
 - Optional seams:

@@ -5,3 +5,8 @@ PyYAML>=6.0
 snakemake>=9.0
 torch>=2.2
 transformers>=4.40,<5.0
+
+# Genotyping domain also requires external CLI tools:
+# fastp, bwa, bowtie2, samtools, bcftools
+# Canonical reproducible toolchain is defined in:
+# workflow/envs/genotyping.yaml

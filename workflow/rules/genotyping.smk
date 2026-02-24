@@ -6,6 +6,8 @@ rule normalize_genotyping_samples:
         normalized_tsv=f"{OUTPUT_DIR}/genotyping/samples.normalized.tsv",
     log:
         "logs/genotyping_normalize_samples.log",
+    conda:
+        "../envs/genotyping.yaml",
     script:
         "../scripts/genotyping/normalize_samples.py"
 
@@ -21,6 +23,8 @@ rule qc_genotyping_reads:
         threads=config.get("genotyping", {}).get("threads", 1),
     log:
         "logs/genotyping_qc_reads.log",
+    conda:
+        "../envs/genotyping.yaml",
     script:
         "../scripts/genotyping/qc_reads.py"
 
@@ -40,6 +44,8 @@ rule map_genotyping_reads:
         samtools_bin=config.get("genotyping", {}).get("tools", {}).get("samtools", "samtools"),
     log:
         "logs/genotyping_map_reads.log",
+    conda:
+        "../envs/genotyping.yaml",
     script:
         "../scripts/genotyping/map_reads.py"
 
@@ -56,6 +62,8 @@ rule qc_genotyping_mapping:
         samtools_bin=config.get("genotyping", {}).get("tools", {}).get("samtools", "samtools"),
     log:
         "logs/genotyping_qc_mapping.log",
+    conda:
+        "../envs/genotyping.yaml",
     script:
         "../scripts/genotyping/qc_mapping.py"
 
@@ -73,6 +81,8 @@ rule call_genotyping_variants_bcftools:
         ploidy=config.get("genotyping", {}).get("ploidy", 1),
     log:
         "logs/genotyping_call_variants.log",
+    conda:
+        "../envs/genotyping.yaml",
     script:
         "../scripts/genotyping/call_variants_bcftools.py"
 
@@ -90,6 +100,8 @@ rule genotyping_coverage_anomalies:
         min_callable_depth=config.get("genotyping", {}).get("min_variant_depth", 10),
     log:
         "logs/genotyping_coverage_anomalies.log",
+    conda:
+        "../envs/genotyping.yaml",
     script:
         "../scripts/genotyping/coverage_anomalies.py"
 
@@ -118,6 +130,8 @@ rule filter_genotyping_variants:
         mixed_variant_fraction_warn=config.get("genotyping", {}).get("mixed_variant_fraction_warn", 0.1),
     log:
         "logs/genotyping_filter_variants.log",
+    conda:
+        "../envs/genotyping.yaml",
     script:
         "../scripts/genotyping/filter_variants.py"
 
@@ -134,6 +148,8 @@ rule genotyping_consensus_contigs:
         policy=config.get("genotyping", {}).get("consensus", {}).get("policy", "strict"),
     log:
         "logs/genotyping_consensus_contigs.log",
+    conda:
+        "../envs/genotyping.yaml",
     script:
         "../scripts/genotyping/emit_consensus_contigs.py"
 
@@ -148,5 +164,7 @@ rule genotyping_variant_effects:
         scope=config.get("genotyping", {}).get("effects", {}).get("scope", "cds"),
     log:
         "logs/genotyping_variant_effects.log",
+    conda:
+        "../envs/genotyping.yaml",
     script:
         "../scripts/genotyping/variant_to_proteome.py"
