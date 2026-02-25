@@ -63,6 +63,30 @@ status: "active"
   - consensus contig emission in genome_ingest contract shape
   - variant-to-proteome projection using shared translation/codon conventions
 
+## Script Responsibilities (Authoritative Split)
+- `normalize_samples.py`:
+  - sample manifest normalization/validation only (`sample_id`, `fastq_r1`, `fastq_r2`), deterministic ordering.
+- `qc_reads.py`:
+  - raw read quality/filtering only (`fastp`), emits filtered FASTQs + read QC.
+- `map_reads.py`:
+  - mapping only (`bwa`/`bowtie2`), emits sorted/indexed BAM + alignment manifest.
+- `qc_mapping.py`:
+  - mapping/depth quality summarization only, emits `mapping_qc.tsv`, `coverage_summary.tsv`, `depth_by_pos.tsv.gz`.
+- `call_variants_bcftools.py`:
+  - raw per-site evidence extraction only, emits `raw_variants.tsv` (DP/AD/AF/filter_raw).
+- `coverage_anomalies.py`:
+  - region-level repeat/callable mask derivation only.
+- `filter_variants.py`:
+  - authoritative site decision layer:
+    - computes `call_state`, `filter_status`, region flags, conflict tags, outliers, and run summary.
+    - owns conflict resolution policy (including overlap/conflict handling) before consensus.
+- `emit_consensus_contigs.py`:
+  - projection layer only:
+    - consumes final `variants.tsv` + reference and emits consensus contigs.
+    - must not reclassify variant quality/call states.
+- `variant_to_proteome.py`:
+  - downstream consequence projection from final `variants.tsv`; no variant recategorization.
+
 ## Activation
 - Enabled only when `genotyping.enabled=true`.
 - Must be fully config-gated and must not break default GBK/FASTA-based DAGs.
@@ -83,6 +107,9 @@ status: "active"
 - Repeat-likeness is coverage-anomaly based and exported as mask BED.
 - Variant normalization is explicit before export:
   - split multiallelics, left-align/normalize indels.
+- No silent overlap resolution in consensus projection:
+  - `variants.tsv` rows with `filter_status=pass` must be non-overlapping within `(sample_id, contig_id)` coordinate space.
+  - overlap/conflict handling is owned by `filter_variants.py` before consensus emission.
 
 ## Core Output Contracts
 
@@ -126,6 +153,7 @@ Required columns:
 - `filter_status in {pass, filtered}`
 - `in_repeat_region`, `in_low_coverage_region`
 - `notes` (stable tags)
+  - include conflict tags such as `overlap_conflict` when applicable
 
 ### `outliers/outliers.tsv`
 Required columns:
@@ -153,6 +181,7 @@ Required keys:
 Consensus policies (`genotyping.consensus.policy`):
 - `strict`: apply only `fixed_alt`; keep REF for mixed.
 - `majority`: apply `fixed_alt`; for `mixed` apply ALT when `af>=0.5`.
+- `majority`: apply `fixed_alt`; for `mixed` apply ALT when `af>0.5`.
 - `iupac`: apply `fixed_alt`; encode mixed SNPs as IUPAC ambiguity code.
 - `N`: apply `fixed_alt`; encode mixed SNPs as `N`.
 - `split_haplotypes`: emit two plausible genomes per sample (`{sample_id}::plausible_a`, `{sample_id}::plausible_b`) by splitting mixed sites deterministically.

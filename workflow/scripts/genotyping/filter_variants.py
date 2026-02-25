@@ -76,6 +76,13 @@ def _in_callable(start: int, end: int, intervals: list[tuple[int, int]]) -> bool
     return False
 
 
+def _append_note(existing_notes: str, note: str) -> str:
+    values = [token for token in str(existing_notes or "").split(";") if token]
+    if note not in values:
+        values.append(note)
+    return ";".join(values)
+
+
 def filter_and_summarize_variants(
     manifest_json: Path,
     raw_variants_tsv: Path,
@@ -189,6 +196,40 @@ def filter_and_summarize_variants(
             ]
         )
     else:
+        variants = variants.sort_values(
+            ["sample_id", "contig_id", "pos0", "variant_id"],
+            kind="mergesort",
+        )
+        pass_mask = variants["filter_status"].astype(str) == "pass"
+        pass_variants = variants[pass_mask].copy()
+        conflict_indices: set[int] = set()
+        if not pass_variants.empty:
+            pass_variants["span_start"] = pass_variants["pos0"].astype(int)
+            pass_variants["span_end"] = pass_variants["span_start"] + pass_variants["ref"].astype(str).str.len().clip(lower=1)
+            pass_variants = pass_variants.sort_values(
+                ["sample_id", "contig_id", "span_start", "span_end", "variant_id"],
+                kind="mergesort",
+            )
+            for (_sample_id, _contig_id), group in pass_variants.groupby(["sample_id", "contig_id"], sort=True):
+                prev_end = -1
+                prev_idx: int | None = None
+                for row in group.itertuples(index=True):
+                    row_idx = int(row.Index)
+                    start = int(row.span_start)
+                    end = int(row.span_end)
+                    if prev_idx is not None and start < prev_end:
+                        conflict_indices.add(prev_idx)
+                        conflict_indices.add(row_idx)
+                        prev_end = max(prev_end, end)
+                        continue
+                    prev_idx = row_idx
+                    prev_end = end
+        if conflict_indices:
+            for row_idx in sorted(conflict_indices):
+                notes = _append_note(str(variants.at[row_idx, "notes"]), "overlap_conflict")
+                variants.at[row_idx, "notes"] = notes
+                variants.at[row_idx, "filter_status"] = "filtered"
+
         variants = variants.sort_values(
             ["sample_id", "contig_id", "pos0", "variant_id"],
             kind="mergesort",

@@ -48,7 +48,7 @@ def _call_should_apply(policy: str, call_state: str, af: float | None) -> bool:
         if call_state == "fixed_alt":
             return True
         if call_state == "mixed" and af is not None:
-            return af >= 0.5
+            return af > 0.5
         return False
     if policy == "iupac":
         return call_state == "fixed_alt"
@@ -79,6 +79,29 @@ def _split_haplotype_actions(call_state: str, af: float | None) -> tuple[str, st
     return ("N", "N")
 
 
+def _assert_no_overlapping_pass_variants(variants: pd.DataFrame) -> None:
+    if variants.empty:
+        return
+    working = variants.copy()
+    working["span_start"] = working["pos0"].astype(int)
+    working["span_end"] = working["span_start"] + working["ref"].astype(str).str.len().clip(lower=1)
+    working = working.sort_values(["sample_id", "contig_id", "span_start", "span_end", "variant_id"], kind="mergesort")
+    for (sample_id, contig_id), group in working.groupby(["sample_id", "contig_id"], sort=True):
+        prev_end = -1
+        prev_variant_id: str | None = None
+        for row in group.itertuples(index=False):
+            start = int(row.span_start)
+            end = int(row.span_end)
+            variant_id = str(row.variant_id)
+            if start < prev_end:
+                raise ValueError(
+                    "Overlapping pass variants are not allowed for consensus projection "
+                    f"({sample_id}::{contig_id}; conflict between {prev_variant_id} and {variant_id})"
+                )
+            prev_end = end
+            prev_variant_id = variant_id
+
+
 def build_consensus_contigs(
     variants_tsv: Path,
     reference_fna: Path,
@@ -92,6 +115,7 @@ def build_consensus_contigs(
     if not variants.empty:
         validate_genotyping_variants_tsv(variants)
         variants = variants[variants["filter_status"].astype(str) == "pass"].copy()
+        _assert_no_overlapping_pass_variants(variants)
     samples = pd.read_csv(samples_tsv, sep="\t")
     validate_genotyping_samples_tsv(samples[["sample_id", "fastq_r1", "fastq_r2"]])
 
@@ -122,7 +146,10 @@ def build_consensus_contigs(
                     span_start = pos0
                     span_end = pos0 + len(ref)
                     if not (0 <= span_start < len(seq)) or span_end > len(seq):
-                        continue
+                        raise ValueError(
+                            f"Consensus projection out-of-bounds for {sample_id}::{contig_id} at "
+                            f"[{span_start}, {span_end})"
+                        )
 
                     if normalized_policy == "split_haplotypes":
                         action_a, action_b = _split_haplotype_actions(call_state, af)
@@ -138,7 +165,11 @@ def build_consensus_contigs(
                     for genome_id in genomes:
                         mutable = mutable_by_genome[genome_id]
                         if mutable[span_start:span_end].upper() != ref:
-                            continue
+                            raise ValueError(
+                                "Consensus projection ref mismatch for "
+                                f"{genome_id}::{contig_id} at [{span_start}, {span_end}); "
+                                f"expected={ref}, observed={mutable[span_start:span_end].upper()}"
+                            )
                         action = action_by_genome[genome_id]
                         if action == "alt":
                             mutable = mutable[:span_start] + alt + mutable[span_end:]
