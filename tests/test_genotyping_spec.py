@@ -846,6 +846,7 @@ def test_split_haplotype_consensus_emits_two_plausible_genomes_and_masks_ambiguo
         out_contigs_tsv=out_tsv,
         policy="split_haplotypes",
         mask_ambiguous_with_n=True,
+        majority_alt_min_af=0.6,
     )
 
     contigs = pd.read_csv(out_tsv, sep="\t")
@@ -925,7 +926,100 @@ def test_consensus_rejects_overlapping_pass_variants(tmp_path: Path) -> None:
             out_contigs_tsv=out_tsv,
             policy="strict",
             mask_ambiguous_with_n=True,
+            majority_alt_min_af=0.6,
         )
+
+
+def test_majority_consensus_uses_fixed_af_threshold(tmp_path: Path) -> None:
+    variants_path = tmp_path / "variants.tsv"
+    reference_path = tmp_path / "reference.fna"
+    samples_path = tmp_path / "samples.tsv"
+    out_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "contigs.tsv"
+
+    _write_tsv(
+        pd.DataFrame([{"sample_id": "s1", "fastq_r1": "r1.fastq.gz", "fastq_r2": "r2.fastq.gz"}]),
+        samples_path,
+    )
+    reference_path.write_text(">ctg1\nAAAAA\n", encoding="utf-8")
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "v1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 8,
+                    "ad_alt": 12,
+                    "af": 0.6,
+                    "call_state": "mixed",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                },
+                {
+                    "variant_id": "v2",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 2,
+                    "ref": "A",
+                    "alt": "C",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 7,
+                    "ad_alt": 13,
+                    "af": 0.61,
+                    "call_state": "mixed",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                },
+                {
+                    "variant_id": "v3",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 3,
+                    "ref": "A",
+                    "alt": "T",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 1,
+                    "ad_alt": 19,
+                    "af": 0.95,
+                    "call_state": "fixed_alt",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                },
+            ]
+        ).sort_values(["sample_id", "contig_id", "pos0", "variant_id"], kind="mergesort"),
+        variants_path,
+    )
+
+    build_consensus_contigs(
+        variants_tsv=variants_path,
+        reference_fna=reference_path,
+        samples_tsv=samples_path,
+        out_contigs_fna=out_fna,
+        out_contigs_tsv=out_tsv,
+        policy="majority",
+        mask_ambiguous_with_n=True,
+        majority_alt_min_af=0.6,
+    )
+
+    fasta_text = out_fna.read_text(encoding="utf-8")
+    assert "AACTA" in fasta_text
 
 
 def test_coverage_anomalies_requires_mapping_qc_baseline_row(tmp_path: Path) -> None:

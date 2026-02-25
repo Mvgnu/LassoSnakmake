@@ -147,6 +147,7 @@ rule genotyping_consensus_contigs:
     params:
         policy=config.get("genotyping", {}).get("consensus", {}).get("policy", "strict"),
         mask_ambiguous_with_n=config.get("genotyping", {}).get("consensus", {}).get("mask_ambiguous_with_n", True),
+        majority_alt_min_af=config.get("genotyping", {}).get("fixed_af_min", 0.6),
     log:
         "logs/genotyping_consensus_contigs.log",
     conda:

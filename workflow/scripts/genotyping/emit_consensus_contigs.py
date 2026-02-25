@@ -41,14 +41,14 @@ def _iupac_code_for_bases(bases: set[str]) -> str:
     return IUPAC.get(frozenset(clean), "N")
 
 
-def _call_should_apply(policy: str, call_state: str, af: float | None) -> bool:
+def _call_should_apply(policy: str, call_state: str, af: float | None, majority_alt_min_af: float) -> bool:
     if policy == "strict":
         return call_state == "fixed_alt"
     if policy == "majority":
         if call_state == "fixed_alt":
             return True
         if call_state == "mixed" and af is not None:
-            return af > 0.5
+            return af > float(majority_alt_min_af)
         return False
     if policy == "iupac":
         return call_state == "fixed_alt"
@@ -110,6 +110,7 @@ def build_consensus_contigs(
     out_contigs_tsv: Path,
     policy: str,
     mask_ambiguous_with_n: bool,
+    majority_alt_min_af: float,
 ) -> None:
     variants = pd.read_csv(variants_tsv, sep="\t")
     if not variants.empty:
@@ -155,7 +156,12 @@ def build_consensus_contigs(
                         action_a, action_b = _split_haplotype_actions(call_state, af)
                         action_by_genome = dict(zip(genomes, [action_a, action_b]))
                     else:
-                        apply = _call_should_apply(normalized_policy, call_state, af)
+                        apply = _call_should_apply(
+                            normalized_policy,
+                            call_state,
+                            af,
+                            majority_alt_min_af,
+                        )
                         action = "alt" if apply else "ref"
                         action_by_genome = {genome_id: action for genome_id in genomes}
 
@@ -218,4 +224,5 @@ if "snakemake" in globals():
         out_contigs_tsv=Path(snakemake.output.contigs_tsv),
         policy=str(snakemake.params.policy),
         mask_ambiguous_with_n=bool(snakemake.params.mask_ambiguous_with_n),
+        majority_alt_min_af=float(snakemake.params.majority_alt_min_af),
     )

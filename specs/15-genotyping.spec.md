@@ -180,8 +180,7 @@ Required keys:
 
 Consensus policies (`genotyping.consensus.policy`):
 - `strict`: apply only `fixed_alt`; keep REF for mixed.
-- `majority`: apply `fixed_alt`; for `mixed` apply ALT when `af>=0.5`.
-- `majority`: apply `fixed_alt`; for `mixed` apply ALT when `af>0.5`.
+- `majority`: apply `fixed_alt`; for `mixed` apply ALT when `af>fixed_af_min` (default `>0.6`).
 - `iupac`: apply `fixed_alt`; encode mixed SNPs as IUPAC ambiguity code.
 - `N`: apply `fixed_alt`; encode mixed SNPs as `N`.
 - `split_haplotypes`: emit two plausible genomes per sample (`{sample_id}::plausible_a`, `{sample_id}::plausible_b`) by splitting mixed sites deterministically.
