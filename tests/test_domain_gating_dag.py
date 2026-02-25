@@ -154,7 +154,7 @@ def test_dag_resolves_with_genotyping_consensus_as_genome_source(tmp_path: Path)
     cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
     cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
     cfg["genotyping"]["consensus"] = {
-        "policy": "split_haplotypes",
+        "policy": "iupac",
         "mask_ambiguous_with_n": True,
     }
     cfg["genotyping"]["reference_gbk"] = None

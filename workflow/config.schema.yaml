@@ -300,7 +300,7 @@ properties:
           policy:
             type: str
             default: "strict"
-            enum: ["strict", "majority", "iupac", "N", "split_haplotypes"]
+            enum: ["strict", "majority", "iupac", "N"]
           mask_ambiguous_with_n:
             type: bool
             default: true

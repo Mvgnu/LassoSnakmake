@@ -116,7 +116,7 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
     - `filter_variants.py` is the authoritative decision layer for conflicts/call states/filters.
     - `emit_consensus_contigs.py` is projection-only and rejects overlapping pass variants instead of resolving them silently.
   - When `genotyping.mode=emit_consensus_contigs`, genome_ingest uses those consensus contigs as canonical `output/genomes/contigs.*`.
-  - `genotyping.consensus.policy=split_haplotypes` emits two plausible genomes per sample for mixed sites.
+  - `genotyping.consensus.policy=iupac` emits one consensus genome per sample with mixed-site ambiguity encoded via IUPAC codes.
   - `genotyping.consensus.mask_ambiguous_with_n=true` enforces `N` masking for ambiguous calls.
 - Optional variant-to-proteome effects output is contractized (`variant_effects.tsv`).
 

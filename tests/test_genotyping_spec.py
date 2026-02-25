@@ -489,6 +489,122 @@ def test_filter_variants_marks_overlapping_pass_variants_as_conflict_filtered(tm
     assert all("overlap_conflict" in str(note) for note in variants["notes"].tolist())
 
 
+def test_filter_variants_keeps_multi_alt_snp_site_as_mixed_with_tag(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({"run_id": "run_1", "config_sha256": "a" * 64}), encoding="utf-8")
+
+    raw_variants_path = tmp_path / "raw_variants.tsv"
+    mapping_qc_path = tmp_path / "mapping_qc.tsv"
+    coverage_summary_path = tmp_path / "coverage_summary.tsv"
+    repeat_bed_path = tmp_path / "repeat_regions.bed"
+    callable_bed_path = tmp_path / "callable_regions.bed"
+    variants_out_path = tmp_path / "variants.tsv"
+    outliers_out_path = tmp_path / "outliers.tsv"
+    report_out_path = tmp_path / "genotyping_report.json"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 2,
+                    "ref": "A",
+                    "alt": "C",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 30,
+                    "ad_ref": 9,
+                    "ad_alt": 11,
+                    "af": 0.55,
+                    "filter_raw": "PASS",
+                },
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 2,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 30,
+                    "ad_ref": 10,
+                    "ad_alt": 10,
+                    "af": 0.5,
+                    "filter_raw": "PASS",
+                },
+            ]
+        ),
+        raw_variants_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "total_reads": 100,
+                    "mapped_reads": 95,
+                    "mapping_rate": 0.95,
+                    "properly_paired_rate": 0.9,
+                    "duplicate_rate": 0.0,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                    "toolchain": "bwa+samtools",
+                    "reference_id": "refhash",
+                }
+            ]
+        ),
+        mapping_qc_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "contig_len_nt": 30,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                }
+            ]
+        ),
+        coverage_summary_path,
+    )
+    repeat_bed_path.write_text("", encoding="utf-8")
+    callable_bed_path.write_text("s1\tctg1\t0\t30\n", encoding="utf-8")
+
+    filter_and_summarize_variants(
+        manifest_json=manifest_path,
+        raw_variants_tsv=raw_variants_path,
+        mapping_qc_tsv=mapping_qc_path,
+        coverage_summary_tsv=coverage_summary_path,
+        repeat_regions_bed=repeat_bed_path,
+        callable_regions_bed=callable_bed_path,
+        out_variants_tsv=variants_out_path,
+        out_outliers_tsv=outliers_out_path,
+        out_report_json=report_out_path,
+        min_variant_qual=20.0,
+        min_variant_depth=10,
+        fixed_af_min=0.6,
+        mixed_af_min=0.4,
+        mixed_af_max=0.6,
+        low_mapping_rate_threshold=0.8,
+        high_unmapped_rate_threshold=0.2,
+        large_gap_threshold=0.1,
+        mixed_variant_fraction_warn=0.1,
+    )
+
+    variants = pd.read_csv(variants_out_path, sep="\t").sort_values(["variant_id"], kind="mergesort")
+    assert set(variants["filter_status"].astype(str).tolist()) == {"pass"}
+    assert set(variants["call_state"].astype(str).tolist()) == {"mixed"}
+    assert all("multi_alt_site" in str(note) for note in variants["notes"].astype(str).tolist())
+    assert not any("overlap_conflict" in str(note) for note in variants["notes"].astype(str).tolist())
+
+
 def test_coverage_anomalies_builds_repeat_and_callable_intervals(tmp_path: Path) -> None:
     depth_path = tmp_path / "depth.tsv.gz"
     mapping_qc_path = tmp_path / "mapping_qc.tsv"
@@ -738,7 +854,7 @@ def test_iupac_code_mapping_supports_multi_base_sets() -> None:
     assert _iupac_code_for_bases({"A", "C", "G", "T"}) == "N"
 
 
-def test_split_haplotype_consensus_emits_two_plausible_genomes_and_masks_ambiguous(tmp_path: Path) -> None:
+def test_iupac_policy_emits_single_consensus_and_masks_ambiguous(tmp_path: Path) -> None:
     variants_path = tmp_path / "variants.tsv"
     reference_path = tmp_path / "reference.fna"
     samples_path = tmp_path / "samples.tsv"
@@ -844,19 +960,144 @@ def test_split_haplotype_consensus_emits_two_plausible_genomes_and_masks_ambiguo
         samples_tsv=samples_path,
         out_contigs_fna=out_fna,
         out_contigs_tsv=out_tsv,
-        policy="split_haplotypes",
+        policy="iupac",
         mask_ambiguous_with_n=True,
         majority_alt_min_af=0.6,
     )
 
     contigs = pd.read_csv(out_tsv, sep="\t")
-    assert sorted(contigs["genome_id"].astype(str).tolist()) == ["s1::plausible_a", "s1::plausible_b"]
+    assert sorted(contigs["genome_id"].astype(str).tolist()) == ["s1"]
 
     fasta_text = out_fna.read_text(encoding="utf-8")
-    assert ">s1::plausible_a::ctg1" in fasta_text
-    assert ">s1::plausible_b::ctg1" in fasta_text
-    assert "AGCAN" in fasta_text
-    assert "AGATN" in fasta_text
+    assert ">s1::ctg1" in fasta_text
+    assert "AGMWN" in fasta_text
+
+
+def test_iupac_policy_encodes_exact_mixed_ties(tmp_path: Path) -> None:
+    variants_path = tmp_path / "variants.tsv"
+    reference_path = tmp_path / "reference.fna"
+    samples_path = tmp_path / "samples.tsv"
+    out_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "contigs.tsv"
+
+    _write_tsv(
+        pd.DataFrame([{"sample_id": "s1", "fastq_r1": "r1.fastq.gz", "fastq_r2": "r2.fastq.gz"}]),
+        samples_path,
+    )
+    reference_path.write_text(">ctg1\nAAA\n", encoding="utf-8")
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "v1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 10,
+                    "ad_alt": 10,
+                    "af": 0.5,
+                    "call_state": "mixed",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                }
+            ]
+        ),
+        variants_path,
+    )
+
+    build_consensus_contigs(
+        variants_tsv=variants_path,
+        reference_fna=reference_path,
+        samples_tsv=samples_path,
+        out_contigs_fna=out_fna,
+        out_contigs_tsv=out_tsv,
+        policy="iupac",
+        mask_ambiguous_with_n=False,
+        majority_alt_min_af=0.6,
+    )
+
+    fasta_text = out_fna.read_text(encoding="utf-8")
+    assert "ARA" in fasta_text
+
+
+def test_iupac_consensus_supports_multi_allelic_snp_site(tmp_path: Path) -> None:
+    variants_path = tmp_path / "variants.tsv"
+    reference_path = tmp_path / "reference.fna"
+    samples_path = tmp_path / "samples.tsv"
+    out_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "contigs.tsv"
+
+    _write_tsv(
+        pd.DataFrame([{"sample_id": "s1", "fastq_r1": "r1.fastq.gz", "fastq_r2": "r2.fastq.gz"}]),
+        samples_path,
+    )
+    reference_path.write_text(">ctg1\nAAA\n", encoding="utf-8")
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "v1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "C",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 6,
+                    "ad_alt": 7,
+                    "af": 0.35,
+                    "call_state": "mixed",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "multi_alt_site",
+                },
+                {
+                    "variant_id": "v2",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 6,
+                    "ad_alt": 7,
+                    "af": 0.35,
+                    "call_state": "mixed",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "multi_alt_site",
+                },
+            ]
+        ).sort_values(["sample_id", "contig_id", "pos0", "variant_id"], kind="mergesort"),
+        variants_path,
+    )
+
+    build_consensus_contigs(
+        variants_tsv=variants_path,
+        reference_fna=reference_path,
+        samples_tsv=samples_path,
+        out_contigs_fna=out_fna,
+        out_contigs_tsv=out_tsv,
+        policy="iupac",
+        mask_ambiguous_with_n=False,
+        majority_alt_min_af=0.6,
+    )
+
+    fasta_text = out_fna.read_text(encoding="utf-8")
+    assert "AVA" in fasta_text
 
 
 def test_consensus_rejects_overlapping_pass_variants(tmp_path: Path) -> None:

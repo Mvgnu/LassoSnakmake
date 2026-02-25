@@ -154,6 +154,7 @@ Required columns:
 - `in_repeat_region`, `in_low_coverage_region`
 - `notes` (stable tags)
   - include conflict tags such as `overlap_conflict` when applicable
+  - include `multi_alt_site` for multi-allelic SNP sites retained for ambiguity encoding
 
 ### `outliers/outliers.tsv`
 Required columns:
@@ -181,12 +182,11 @@ Required keys:
 Consensus policies (`genotyping.consensus.policy`):
 - `strict`: apply only `fixed_alt`; keep REF for mixed.
 - `majority`: apply `fixed_alt`; for `mixed` apply ALT when `af>fixed_af_min` (default `>0.6`).
-- `iupac`: apply `fixed_alt`; encode mixed SNPs as IUPAC ambiguity code.
+- `iupac`: apply `fixed_alt`; encode mixed SNPs as IUPAC ambiguity code (including multi-allelic SNPs using full IUPAC set: `B/D/H/V/N` where applicable).
 - `N`: apply `fixed_alt`; encode mixed SNPs as `N`.
-- `split_haplotypes`: emit two plausible genomes per sample (`{sample_id}::plausible_a`, `{sample_id}::plausible_b`) by splitting mixed sites deterministically.
 
 Ambiguity handling:
-- `genotyping.consensus.mask_ambiguous_with_n=true` masks `call_state=ambiguous` loci with `N` spans in emitted consensus contigs (including split-haplotype mode).
+- `genotyping.consensus.mask_ambiguous_with_n=true` masks `call_state=ambiguous` loci with `N` spans in emitted consensus contigs.
 
 ### Variant Effects (`genotyping.effects.enabled=true`)
 `output/genotyping/effects/variant_effects.tsv` required columns:

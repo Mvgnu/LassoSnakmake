@@ -206,29 +206,62 @@ def filter_and_summarize_variants(
         if not pass_variants.empty:
             pass_variants["span_start"] = pass_variants["pos0"].astype(int)
             pass_variants["span_end"] = pass_variants["span_start"] + pass_variants["ref"].astype(str).str.len().clip(lower=1)
+            pass_variants["is_single_base_snp"] = (
+                pass_variants["var_type"].astype(str).eq("snp")
+                & pass_variants["ref"].astype(str).str.len().eq(1)
+                & pass_variants["alt"].astype(str).str.len().eq(1)
+            )
             pass_variants = pass_variants.sort_values(
                 ["sample_id", "contig_id", "span_start", "span_end", "variant_id"],
                 kind="mergesort",
             )
             for (_sample_id, _contig_id), group in pass_variants.groupby(["sample_id", "contig_id"], sort=True):
                 prev_end = -1
+                prev_start = -1
                 prev_idx: int | None = None
+                prev_ref: str | None = None
+                prev_is_single_base_snp = False
                 for row in group.itertuples(index=True):
                     row_idx = int(row.Index)
                     start = int(row.span_start)
                     end = int(row.span_end)
-                    if prev_idx is not None and start < prev_end:
+                    same_pos_multi_alt_snp = (
+                        prev_idx is not None
+                        and start == prev_start
+                        and end == prev_end
+                        and bool(prev_is_single_base_snp)
+                        and bool(row.is_single_base_snp)
+                        and str(prev_ref) == str(row.ref)
+                    )
+                    if prev_idx is not None and start < prev_end and not same_pos_multi_alt_snp:
                         conflict_indices.add(prev_idx)
                         conflict_indices.add(row_idx)
                         prev_end = max(prev_end, end)
                         continue
                     prev_idx = row_idx
                     prev_end = end
+                    prev_start = start
+                    prev_ref = str(row.ref)
+                    prev_is_single_base_snp = bool(row.is_single_base_snp)
         if conflict_indices:
             for row_idx in sorted(conflict_indices):
                 notes = _append_note(str(variants.at[row_idx, "notes"]), "overlap_conflict")
                 variants.at[row_idx, "notes"] = notes
                 variants.at[row_idx, "filter_status"] = "filtered"
+
+        pass_rows = variants[variants["filter_status"].astype(str) == "pass"].copy()
+        if not pass_rows.empty:
+            single_base_snp = pass_rows[
+                pass_rows["var_type"].astype(str).eq("snp")
+                & pass_rows["ref"].astype(str).str.len().eq(1)
+                & pass_rows["alt"].astype(str).str.len().eq(1)
+            ]
+            if not single_base_snp.empty:
+                dup_mask = single_base_snp.duplicated(["sample_id", "contig_id", "pos0", "ref"], keep=False)
+                if dup_mask.any():
+                    for row_idx in single_base_snp[dup_mask].index.tolist():
+                        variants.at[row_idx, "call_state"] = "mixed"
+                        variants.at[row_idx, "notes"] = _append_note(str(variants.at[row_idx, "notes"]), "multi_alt_site")
 
         variants = variants.sort_values(
             ["sample_id", "contig_id", "pos0", "variant_id"],

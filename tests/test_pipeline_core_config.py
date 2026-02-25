@@ -228,13 +228,12 @@ def test_normalize_config_rejects_genotyping_effects_without_reference_gbk() -> 
         normalize_config(invalid, schema)
 
 
-def test_normalize_config_accepts_split_haplotype_consensus_policy() -> None:
+def test_normalize_config_rejects_removed_split_haplotype_consensus_policy() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     cfg = _load_yaml(Path("tests/config.smoke.yaml"))
     cfg.setdefault("genotyping", {})
     cfg["genotyping"]["enabled"] = True
     cfg["genotyping"]["consensus"] = {"policy": "split_haplotypes", "mask_ambiguous_with_n": True}
 
-    normalized = normalize_config(cfg, schema)
-    assert normalized["genotyping"]["consensus"]["policy"] == "split_haplotypes"
-    assert normalized["genotyping"]["consensus"]["mask_ambiguous_with_n"] is True
+    with pytest.raises(ValueError):
+        normalize_config(cfg, schema)

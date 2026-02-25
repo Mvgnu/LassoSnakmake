@@ -87,7 +87,7 @@ genotyping:
   large_gap_threshold: 0.1
   mixed_variant_fraction_warn: 0.1
   consensus:
-    policy: "strict"  # strict | majority | iupac | N | split_haplotypes
+    policy: "strict"  # strict | majority | iupac | N
     mask_ambiguous_with_n: true
   effects:
     enabled: false

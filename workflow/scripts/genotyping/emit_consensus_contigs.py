@@ -54,29 +54,12 @@ def _call_should_apply(policy: str, call_state: str, af: float | None, majority_
         return call_state == "fixed_alt"
     if policy == "N":
         return call_state == "fixed_alt"
-    if policy == "split_haplotypes":
-        return call_state == "fixed_alt"
     raise ValueError(f"Unsupported consensus policy: {policy}")
 
 
 def _mask_with_n(seq: str, start: int, end: int) -> str:
     span = max(1, int(end) - int(start))
     return seq[:start] + ("N" * span) + seq[end:]
-
-
-def _split_haplotype_actions(call_state: str, af: float | None) -> tuple[str, str]:
-    if call_state == "fixed_alt":
-        return ("alt", "alt")
-    if call_state == "mixed":
-        if af is None:
-            return ("N", "N")
-        if af > 0.5:
-            return ("alt", "ref")
-        if af < 0.5:
-            return ("ref", "alt")
-        # Deterministic tie break at exact 0.5.
-        return ("alt", "ref")
-    return ("N", "N")
 
 
 def _assert_no_overlapping_pass_variants(variants: pd.DataFrame) -> None:
@@ -86,20 +69,39 @@ def _assert_no_overlapping_pass_variants(variants: pd.DataFrame) -> None:
     working["span_start"] = working["pos0"].astype(int)
     working["span_end"] = working["span_start"] + working["ref"].astype(str).str.len().clip(lower=1)
     working = working.sort_values(["sample_id", "contig_id", "span_start", "span_end", "variant_id"], kind="mergesort")
+    working["is_single_base_snp"] = (
+        working["var_type"].astype(str).eq("snp")
+        & working["ref"].astype(str).str.len().eq(1)
+        & working["alt"].astype(str).str.len().eq(1)
+    )
     for (sample_id, contig_id), group in working.groupby(["sample_id", "contig_id"], sort=True):
         prev_end = -1
+        prev_start = -1
         prev_variant_id: str | None = None
+        prev_ref: str | None = None
+        prev_is_single_base_snp = False
         for row in group.itertuples(index=False):
             start = int(row.span_start)
             end = int(row.span_end)
             variant_id = str(row.variant_id)
-            if start < prev_end:
+            same_pos_multi_alt_snp = (
+                prev_variant_id is not None
+                and start == prev_start
+                and end == prev_end
+                and bool(prev_is_single_base_snp)
+                and bool(row.is_single_base_snp)
+                and str(prev_ref) == str(row.ref)
+            )
+            if start < prev_end and not same_pos_multi_alt_snp:
                 raise ValueError(
                     "Overlapping pass variants are not allowed for consensus projection "
                     f"({sample_id}::{contig_id}; conflict between {prev_variant_id} and {variant_id})"
                 )
             prev_end = end
+            prev_start = start
             prev_variant_id = variant_id
+            prev_ref = str(row.ref)
+            prev_is_single_base_snp = bool(row.is_single_base_snp)
 
 
 def build_consensus_contigs(
@@ -132,18 +134,51 @@ def build_consensus_contigs(
         for contig_id in sorted(reference.keys()):
             seq = reference[contig_id]
             genomes = [sample_id]
-            if normalized_policy == "split_haplotypes":
-                genomes = [f"{sample_id}::plausible_a", f"{sample_id}::plausible_b"]
             mutable_by_genome = {genome_id: seq for genome_id in genomes}
             if not sample_variants.empty:
                 subset = sample_variants[sample_variants["contig_id"].astype(str) == contig_id].copy()
-                subset = subset.sort_values(["pos0"], ascending=False, kind="mergesort")
+                subset = subset.sort_values(["pos0", "variant_id"], ascending=[False, True], kind="mergesort")
+                multi_alt_group_by_leader: dict[str, dict[str, object]] = {}
+                skip_variant_ids: set[str] = set()
+                if not subset.empty:
+                    multi_snp = subset[
+                        subset["var_type"].astype(str).eq("snp")
+                        & subset["ref"].astype(str).str.len().eq(1)
+                        & subset["alt"].astype(str).str.len().eq(1)
+                    ].copy()
+                    if not multi_snp.empty:
+                        for (_pos0, ref), grp in multi_snp.groupby(["pos0", "ref"], sort=False):
+                            if len(grp) <= 1:
+                                continue
+                            members = grp.sort_values(["variant_id"], kind="mergesort")
+                            leader = str(members.iloc[0]["variant_id"])
+                            member_ids = members["variant_id"].astype(str).tolist()
+                            multi_alt_group_by_leader[leader] = {
+                                "alts": sorted(set(members["alt"].astype(str).str.upper().tolist())),
+                                "call_states": set(members["call_state"].astype(str).tolist()),
+                                "member_ids": member_ids,
+                            }
+                            for mid in member_ids[1:]:
+                                skip_variant_ids.add(str(mid))
                 for var in subset.itertuples(index=False):
+                    variant_id = str(var.variant_id)
+                    if variant_id in skip_variant_ids:
+                        continue
                     pos0 = int(var.pos0)
                     ref = str(var.ref).upper()
                     alt = str(var.alt).upper()
                     call_state = str(var.call_state)
                     af = None if pd.isna(var.af) else float(var.af)
+                    group_info = multi_alt_group_by_leader.get(variant_id)
+                    grouped_iupac_bases: set[str] | None = None
+                    if group_info is not None:
+                        call_states = {str(value) for value in set(group_info["call_states"])}
+                        if "ambiguous" in call_states:
+                            call_state = "ambiguous"
+                        else:
+                            call_state = "mixed"
+                        grouped_iupac_bases = {ref}
+                        grouped_iupac_bases.update({str(base).upper() for base in group_info["alts"]})
                     span_start = pos0
                     span_end = pos0 + len(ref)
                     if not (0 <= span_start < len(seq)) or span_end > len(seq):
@@ -152,18 +187,14 @@ def build_consensus_contigs(
                             f"[{span_start}, {span_end})"
                         )
 
-                    if normalized_policy == "split_haplotypes":
-                        action_a, action_b = _split_haplotype_actions(call_state, af)
-                        action_by_genome = dict(zip(genomes, [action_a, action_b]))
-                    else:
-                        apply = _call_should_apply(
-                            normalized_policy,
-                            call_state,
-                            af,
-                            majority_alt_min_af,
-                        )
-                        action = "alt" if apply else "ref"
-                        action_by_genome = {genome_id: action for genome_id in genomes}
+                    apply = _call_should_apply(
+                        normalized_policy,
+                        call_state,
+                        af,
+                        majority_alt_min_af,
+                    )
+                    action = "alt" if apply else "ref"
+                    action_by_genome = {genome_id: action for genome_id in genomes}
 
                     if call_state == "ambiguous" and mask_ambiguous_with_n:
                         action_by_genome = {genome_id: "N" for genome_id in genomes}
@@ -183,7 +214,7 @@ def build_consensus_contigs(
                             mutable = _mask_with_n(mutable, span_start, span_end)
                         elif action == "ref":
                             if normalized_policy == "iupac" and len(ref) == 1 and len(alt) == 1 and call_state == "mixed":
-                                code = _iupac_code_for_bases({ref, alt})
+                                code = _iupac_code_for_bases(grouped_iupac_bases or {ref, alt})
                                 mutable = mutable[:span_start] + code + mutable[span_end:]
                             elif normalized_policy == "N" and len(ref) == 1 and call_state == "mixed":
                                 mutable = mutable[:span_start] + "N" + mutable[span_end:]
