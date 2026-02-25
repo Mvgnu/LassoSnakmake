@@ -28,7 +28,8 @@ def _variant_id(sample_id: str, contig_id: str, pos0: int, ref: str, alt: str) -
 def _classify_call_state(af: float | None, mixed_min: float, mixed_max: float, fixed_min: float) -> str:
     if af is None:
         return "ambiguous"
-    if af >= fixed_min:
+    # Keep split-range boundary at fixed_min inside "mixed"; fixed_alt is strictly greater.
+    if af > fixed_min:
         return "fixed_alt"
     if mixed_min <= af <= mixed_max:
         return "mixed"

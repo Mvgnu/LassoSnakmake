@@ -259,15 +259,15 @@ properties:
         minimum: 1
       fixed_af_min:
         type: float
-        default: 0.9
+        default: 0.6
         minimum: 0.0
       mixed_af_min:
         type: float
-        default: 0.2
+        default: 0.4
         minimum: 0.0
       mixed_af_max:
         type: float
-        default: 0.8
+        default: 0.6
         minimum: 0.0
       repeat_window_nt:
         type: int

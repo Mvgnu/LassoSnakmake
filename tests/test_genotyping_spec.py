@@ -263,6 +263,119 @@ def test_filter_variants_marks_non_pass_raw_filter_as_filtered(tmp_path: Path) -
     assert "raw_filter=LowQual" in str(variants.loc[0, "notes"])
 
 
+def test_filter_variants_boundary_semantics_for_fixed_and_split(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({"run_id": "run_1", "config_sha256": "a" * 64}), encoding="utf-8")
+
+    raw_variants_path = tmp_path / "raw_variants.tsv"
+    mapping_qc_path = tmp_path / "mapping_qc.tsv"
+    coverage_summary_path = tmp_path / "coverage_summary.tsv"
+    repeat_bed_path = tmp_path / "repeat_regions.bed"
+    callable_bed_path = tmp_path / "callable_regions.bed"
+    variants_out_path = tmp_path / "variants.tsv"
+    outliers_out_path = tmp_path / "outliers.tsv"
+    report_out_path = tmp_path / "genotyping_report.json"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 30,
+                    "ad_ref": 12,
+                    "ad_alt": 18,
+                    "af": 0.6,
+                    "filter_raw": "PASS",
+                },
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 2,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 30,
+                    "ad_ref": 11,
+                    "ad_alt": 19,
+                    "af": 0.61,
+                    "filter_raw": "PASS",
+                },
+            ]
+        ),
+        raw_variants_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "total_reads": 100,
+                    "mapped_reads": 95,
+                    "mapping_rate": 0.95,
+                    "properly_paired_rate": 0.9,
+                    "duplicate_rate": 0.0,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                    "toolchain": "bwa+samtools",
+                    "reference_id": "refhash",
+                }
+            ]
+        ),
+        mapping_qc_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "contig_len_nt": 20,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                }
+            ]
+        ),
+        coverage_summary_path,
+    )
+    repeat_bed_path.write_text("", encoding="utf-8")
+    callable_bed_path.write_text("s1\tctg1\t0\t20\n", encoding="utf-8")
+
+    filter_and_summarize_variants(
+        manifest_json=manifest_path,
+        raw_variants_tsv=raw_variants_path,
+        mapping_qc_tsv=mapping_qc_path,
+        coverage_summary_tsv=coverage_summary_path,
+        repeat_regions_bed=repeat_bed_path,
+        callable_regions_bed=callable_bed_path,
+        out_variants_tsv=variants_out_path,
+        out_outliers_tsv=outliers_out_path,
+        out_report_json=report_out_path,
+        min_variant_qual=20.0,
+        min_variant_depth=10,
+        fixed_af_min=0.6,
+        mixed_af_min=0.4,
+        mixed_af_max=0.6,
+        low_mapping_rate_threshold=0.8,
+        high_unmapped_rate_threshold=0.2,
+        large_gap_threshold=0.1,
+        mixed_variant_fraction_warn=0.1,
+    )
+    variants = pd.read_csv(variants_out_path, sep="\t").sort_values("pos0", kind="mergesort")
+    states = variants["call_state"].astype(str).tolist()
+    assert states == ["mixed", "fixed_alt"]
+
+
 def test_coverage_anomalies_builds_repeat_and_callable_intervals(tmp_path: Path) -> None:
     depth_path = tmp_path / "depth.tsv.gz"
     mapping_qc_path = tmp_path / "mapping_qc.tsv"

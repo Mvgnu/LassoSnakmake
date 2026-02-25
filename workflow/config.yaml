@@ -77,9 +77,9 @@ genotyping:
   min_mapq: 20
   min_variant_qual: 20.0
   min_variant_depth: 10
-  fixed_af_min: 0.9
-  mixed_af_min: 0.2
-  mixed_af_max: 0.8
+  fixed_af_min: 0.6
+  mixed_af_min: 0.4
+  mixed_af_max: 0.6
   repeat_window_nt: 200
   repeat_depth_ratio: 3.0
   low_mapping_rate_threshold: 0.8

@@ -74,6 +74,10 @@ status: "active"
 - Deterministic outputs and sorting for all TSV/JSON artifacts.
 - Haploid-aware calling with explicit mixed/uncertain states:
   - `call_state in {fixed_alt, mixed, ambiguous}`
+  - default AF semantics:
+    - `fixed_alt` when `af > fixed_af_min` (default `>0.6`)
+    - `mixed` when `mixed_af_min <= af <= mixed_af_max` (default `0.4..0.6`)
+    - otherwise `ambiguous`
 - No silent diagnosis for unmapped contamination/insertion scenarios:
   - evidence metrics + outlier records are mandatory.
 - Repeat-likeness is coverage-anomaly based and exported as mask BED.
