@@ -22,6 +22,7 @@ pipeline e2e verifiable and reproducible.
    - Optional consensus-contig emission in genome_ingest contract shape for downstream reuse.
 3. `genome_ingest` (`workflow/rules/genome_ingest.smk`):
    - Canonicalizes inputs (GBK/FASTA) into stable contig FASTA + metadata for downstream coordinate extraction.
+   - When genotyping consensus mode is enabled, projects `output/genotyping/consensus/contigs.*` into canonical genome ingest outputs.
 4. `orf_harvesting` (`workflow/rules/orf_harvesting.smk`):
    - Enumerates ORFs beyond CDS (6 frames) + optional CDS extraction, indexes in SQLite, emits recurrence tables.
 5. `peptide_mapping` (`workflow/rules/peptide_mapping.smk`):

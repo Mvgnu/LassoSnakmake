@@ -146,6 +146,7 @@ rule genotyping_consensus_contigs:
         contigs_tsv=f"{OUTPUT_DIR}/genotyping/consensus/contigs.tsv",
     params:
         policy=config.get("genotyping", {}).get("consensus", {}).get("policy", "strict"),
+        mask_ambiguous_with_n=config.get("genotyping", {}).get("consensus", {}).get("mask_ambiguous_with_n", True),
     log:
         "logs/genotyping_consensus_contigs.log",
     conda:

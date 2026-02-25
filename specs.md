@@ -108,6 +108,9 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 - Outliers are explicit artifacts, not implicit assumptions:
   - mapping/unmapped anomalies, repeat-heavy regions, mixed-population signals
 - Optional consensus mode can emit contigs in genome_ingest contract shape for downstream ORF reuse.
+  - When `genotyping.mode=emit_consensus_contigs`, genome_ingest uses those consensus contigs as canonical `output/genomes/contigs.*`.
+  - `genotyping.consensus.policy=split_haplotypes` emits two plausible genomes per sample for mixed sites.
+  - `genotyping.consensus.mask_ambiguous_with_n=true` enforces `N` masking for ambiguous calls.
 - Optional variant-to-proteome effects output is contractized (`variant_effects.tsv`).
 
 ## Quick Verification

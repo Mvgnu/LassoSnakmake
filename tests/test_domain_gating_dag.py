@@ -143,3 +143,23 @@ def test_dag_resolves_with_optional_genotyping_domain(tmp_path: Path) -> None:
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
 
     _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_genotyping_consensus_as_genome_source(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg.setdefault("genotyping", {})
+    cfg["genotyping"]["enabled"] = True
+    cfg["genotyping"]["mode"] = "emit_consensus_contigs"
+    cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg["genotyping"]["consensus"] = {
+        "policy": "split_haplotypes",
+        "mask_ambiguous_with_n": True,
+    }
+    cfg["genotyping"]["reference_gbk"] = None
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)

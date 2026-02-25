@@ -54,7 +54,29 @@ def _call_should_apply(policy: str, call_state: str, af: float | None) -> bool:
         return call_state == "fixed_alt"
     if policy == "N":
         return call_state == "fixed_alt"
+    if policy == "split_haplotypes":
+        return call_state == "fixed_alt"
     raise ValueError(f"Unsupported consensus policy: {policy}")
+
+
+def _mask_with_n(seq: str, start: int, end: int) -> str:
+    span = max(1, int(end) - int(start))
+    return seq[:start] + ("N" * span) + seq[end:]
+
+
+def _split_haplotype_actions(call_state: str, af: float | None) -> tuple[str, str]:
+    if call_state == "fixed_alt":
+        return ("alt", "alt")
+    if call_state == "mixed":
+        if af is None:
+            return ("N", "N")
+        if af > 0.5:
+            return ("alt", "ref")
+        if af < 0.5:
+            return ("ref", "alt")
+        # Deterministic tie break at exact 0.5.
+        return ("alt", "ref")
+    return ("N", "N")
 
 
 def build_consensus_contigs(
@@ -64,6 +86,7 @@ def build_consensus_contigs(
     out_contigs_fna: Path,
     out_contigs_tsv: Path,
     policy: str,
+    mask_ambiguous_with_n: bool,
 ) -> None:
     variants = pd.read_csv(variants_tsv, sep="\t")
     if not variants.empty:
@@ -78,11 +101,15 @@ def build_consensus_contigs(
 
     records: list[SeqRecord] = []
     rows: list[dict[str, object]] = []
+    normalized_policy = str(policy)
     for sample_id in sorted(samples["sample_id"].astype(str).tolist()):
         sample_variants = variants[variants["sample_id"].astype(str) == sample_id].copy() if not variants.empty else pd.DataFrame()
         for contig_id in sorted(reference.keys()):
             seq = reference[contig_id]
-            mutable = seq
+            genomes = [sample_id]
+            if normalized_policy == "split_haplotypes":
+                genomes = [f"{sample_id}::plausible_a", f"{sample_id}::plausible_b"]
+            mutable_by_genome = {genome_id: seq for genome_id in genomes}
             if not sample_variants.empty:
                 subset = sample_variants[sample_variants["contig_id"].astype(str) == contig_id].copy()
                 subset = subset.sort_values(["pos0"], ascending=False, kind="mergesort")
@@ -92,35 +119,52 @@ def build_consensus_contigs(
                     alt = str(var.alt).upper()
                     call_state = str(var.call_state)
                     af = None if pd.isna(var.af) else float(var.af)
-                    apply = _call_should_apply(str(policy), call_state, af)
                     span_start = pos0
                     span_end = pos0 + len(ref)
-                    if not (0 <= span_start < len(mutable)) or span_end > len(mutable):
-                        continue
-                    if mutable[span_start:span_end].upper() != ref:
+                    if not (0 <= span_start < len(seq)) or span_end > len(seq):
                         continue
 
-                    if apply:
-                        mutable = mutable[:span_start] + alt + mutable[span_end:]
-                        continue
+                    if normalized_policy == "split_haplotypes":
+                        action_a, action_b = _split_haplotype_actions(call_state, af)
+                        action_by_genome = dict(zip(genomes, [action_a, action_b]))
+                    else:
+                        apply = _call_should_apply(normalized_policy, call_state, af)
+                        action = "alt" if apply else "ref"
+                        action_by_genome = {genome_id: action for genome_id in genomes}
 
-                    if str(policy) == "iupac" and len(ref) == 1 and len(alt) == 1:
-                        code = _iupac_code_for_bases({ref, alt})
-                        mutable = mutable[:span_start] + code + mutable[span_end:]
-                    elif str(policy) == "N" and len(ref) == 1:
-                        mutable = mutable[:span_start] + "N" + mutable[span_end:]
+                    if call_state == "ambiguous" and mask_ambiguous_with_n:
+                        action_by_genome = {genome_id: "N" for genome_id in genomes}
 
-            output_contig_id = f"{sample_id}::{contig_id}"
-            records.append(SeqRecord(Seq(mutable), id=output_contig_id, description=f"genome_id={sample_id}"))
-            rows.append(
-                {
-                    "genome_id": sample_id,
-                    "contig_id": output_contig_id,
-                    "contig_len_nt": len(mutable),
-                    "source_path": str(out_contigs_fna),
-                    "contig_sha256": _sha256(mutable),
-                }
-            )
+                    for genome_id in genomes:
+                        mutable = mutable_by_genome[genome_id]
+                        if mutable[span_start:span_end].upper() != ref:
+                            continue
+                        action = action_by_genome[genome_id]
+                        if action == "alt":
+                            mutable = mutable[:span_start] + alt + mutable[span_end:]
+                        elif action == "N":
+                            mutable = _mask_with_n(mutable, span_start, span_end)
+                        elif action == "ref":
+                            if normalized_policy == "iupac" and len(ref) == 1 and len(alt) == 1 and call_state == "mixed":
+                                code = _iupac_code_for_bases({ref, alt})
+                                mutable = mutable[:span_start] + code + mutable[span_end:]
+                            elif normalized_policy == "N" and len(ref) == 1 and call_state == "mixed":
+                                mutable = mutable[:span_start] + "N" + mutable[span_end:]
+                        mutable_by_genome[genome_id] = mutable
+
+            for genome_id in genomes:
+                mutable = mutable_by_genome[genome_id]
+                output_contig_id = f"{genome_id}::{contig_id}"
+                records.append(SeqRecord(Seq(mutable), id=output_contig_id, description=f"genome_id={genome_id}"))
+                rows.append(
+                    {
+                        "genome_id": genome_id,
+                        "contig_id": output_contig_id,
+                        "contig_len_nt": len(mutable),
+                        "source_path": str(out_contigs_fna),
+                        "contig_sha256": _sha256(mutable),
+                    }
+                )
 
     records = sorted(records, key=lambda record: record.id)
     contigs_df = pd.DataFrame(rows).sort_values(["contig_id"], kind="mergesort")
@@ -142,4 +186,5 @@ if "snakemake" in globals():
         out_contigs_fna=Path(snakemake.output.contigs_fna),
         out_contigs_tsv=Path(snakemake.output.contigs_tsv),
         policy=str(snakemake.params.policy),
+        mask_ambiguous_with_n=bool(snakemake.params.mask_ambiguous_with_n),
     )

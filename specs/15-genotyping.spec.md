@@ -68,7 +68,7 @@ status: "active"
 - Must be fully config-gated and must not break default GBK/FASTA-based DAGs.
 - `genotyping.mode`:
   - `variants_only` (default)
-  - `emit_consensus_contigs` (emit consensus `contigs.fna` + `contigs.tsv` in genome_ingest shape)
+  - `emit_consensus_contigs` (emit consensus `contigs.fna` + `contigs.tsv` in genome_ingest shape and feed genome_ingest outputs)
 
 ## Invariants
 - Deterministic outputs and sorting for all TSV/JSON artifacts.
@@ -146,6 +146,16 @@ Required keys:
 `output/genotyping/consensus/contigs.fna`:
 - deterministic contig ordering by `contig_id`
 
+Consensus policies (`genotyping.consensus.policy`):
+- `strict`: apply only `fixed_alt`; keep REF for mixed.
+- `majority`: apply `fixed_alt`; for `mixed` apply ALT when `af>=0.5`.
+- `iupac`: apply `fixed_alt`; encode mixed SNPs as IUPAC ambiguity code.
+- `N`: apply `fixed_alt`; encode mixed SNPs as `N`.
+- `split_haplotypes`: emit two plausible genomes per sample (`{sample_id}::plausible_a`, `{sample_id}::plausible_b`) by splitting mixed sites deterministically.
+
+Ambiguity handling:
+- `genotyping.consensus.mask_ambiguous_with_n=true` masks `call_state=ambiguous` loci with `N` spans in emitted consensus contigs (including split-haplotype mode).
+
 ### Variant Effects (`genotyping.effects.enabled=true`)
 `output/genotyping/effects/variant_effects.tsv` required columns:
 - `variant_id`, `sample_id`, `contig_id`, `pos0`, `ref`, `alt`, `af`, `call_state`
@@ -174,3 +184,4 @@ When genotyping is enabled:
 - Integration tests:
   - config-gated dry-run stability
   - fixture e2e producing deterministic report + contract-valid outputs
+  - split-haplotype consensus emits two plausible genomes and masks ambiguous sites with `N`

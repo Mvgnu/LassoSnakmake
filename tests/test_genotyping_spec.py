@@ -4,9 +4,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 from workflow.scripts.genotyping.coverage_anomalies import build_anomaly_masks
-from workflow.scripts.genotyping.emit_consensus_contigs import _iupac_code_for_bases
+from workflow.scripts.genotyping.emit_consensus_contigs import _iupac_code_for_bases, build_consensus_contigs
 from workflow.scripts.genotyping.filter_variants import filter_and_summarize_variants
 from workflow.scripts.qc_validate import qc_validate
 
@@ -509,3 +510,166 @@ def test_iupac_code_mapping_supports_multi_base_sets() -> None:
     assert _iupac_code_for_bases({"A", "C", "T"}) == "H"
     assert _iupac_code_for_bases({"A", "C", "G"}) == "V"
     assert _iupac_code_for_bases({"A", "C", "G", "T"}) == "N"
+
+
+def test_split_haplotype_consensus_emits_two_plausible_genomes_and_masks_ambiguous(tmp_path: Path) -> None:
+    variants_path = tmp_path / "variants.tsv"
+    reference_path = tmp_path / "reference.fna"
+    samples_path = tmp_path / "samples.tsv"
+    out_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "contigs.tsv"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {"sample_id": "s1", "fastq_r1": "r1.fastq.gz", "fastq_r2": "r2.fastq.gz"},
+            ]
+        ),
+        samples_path,
+    )
+    reference_path.write_text(">ctg1\nAAAAA\n", encoding="utf-8")
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "v1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 1,
+                    "ad_alt": 19,
+                    "af": 0.95,
+                    "call_state": "fixed_alt",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                },
+                {
+                    "variant_id": "v2",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 2,
+                    "ref": "A",
+                    "alt": "C",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 6,
+                    "ad_alt": 14,
+                    "af": 0.7,
+                    "call_state": "mixed",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                },
+                {
+                    "variant_id": "v3",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 3,
+                    "ref": "A",
+                    "alt": "T",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 14,
+                    "ad_alt": 6,
+                    "af": 0.3,
+                    "call_state": "mixed",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                },
+                {
+                    "variant_id": "v4",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 4,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 10,
+                    "ad_alt": 10,
+                    "af": 0.5,
+                    "call_state": "ambiguous",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                },
+            ]
+        ).sort_values(["sample_id", "contig_id", "pos0", "variant_id"], kind="mergesort"),
+        variants_path,
+    )
+
+    build_consensus_contigs(
+        variants_tsv=variants_path,
+        reference_fna=reference_path,
+        samples_tsv=samples_path,
+        out_contigs_fna=out_fna,
+        out_contigs_tsv=out_tsv,
+        policy="split_haplotypes",
+        mask_ambiguous_with_n=True,
+    )
+
+    contigs = pd.read_csv(out_tsv, sep="\t")
+    assert sorted(contigs["genome_id"].astype(str).tolist()) == ["s1::plausible_a", "s1::plausible_b"]
+
+    fasta_text = out_fna.read_text(encoding="utf-8")
+    assert ">s1::plausible_a::ctg1" in fasta_text
+    assert ">s1::plausible_b::ctg1" in fasta_text
+    assert "AGCAN" in fasta_text
+    assert "AGATN" in fasta_text
+
+
+def test_coverage_anomalies_requires_mapping_qc_baseline_row(tmp_path: Path) -> None:
+    depth_path = tmp_path / "depth.tsv.gz"
+    mapping_qc_path = tmp_path / "mapping_qc.tsv"
+    repeat_bed_path = tmp_path / "repeat_regions.bed"
+    callable_bed_path = tmp_path / "callable_regions.bed"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "other_sample",
+                    "total_reads": 100,
+                    "mapped_reads": 95,
+                    "mapping_rate": 0.95,
+                    "properly_paired_rate": 0.9,
+                    "duplicate_rate": 0.0,
+                    "mean_depth": 20.0,
+                    "median_depth": 10.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                    "toolchain": "bwa+samtools",
+                    "reference_id": "refhash",
+                }
+            ]
+        ),
+        mapping_qc_path,
+    )
+    with gzip.open(depth_path, "wt", encoding="utf-8") as handle:
+        handle.write("sample_id\tcontig_id\tpos0\tdepth\n")
+        handle.write("s1\tctg1\t0\t10\n")
+
+    with pytest.raises(ValueError, match="Missing baseline median depth"):
+        build_anomaly_masks(
+            depth_by_pos_tsv_gz=depth_path,
+            mapping_qc_tsv=mapping_qc_path,
+            out_repeat_regions_bed=repeat_bed_path,
+            out_callable_regions_bed=callable_bed_path,
+            repeat_window_nt=5,
+            repeat_depth_ratio=3.0,
+            min_callable_depth=8,
+        )

@@ -63,7 +63,11 @@ def build_anomaly_masks(
         arr = np.zeros((max_pos + 1,), dtype=np.int32)
         arr[group["pos0"].astype(int).to_numpy()] = group["depth"].astype(int).to_numpy()
 
-        baseline = float(baseline_by_sample.get(sample, float(np.median(arr) if arr.size else 0.0)))
+        if sample not in baseline_by_sample:
+            raise ValueError(
+                f"Missing baseline median depth for sample '{sample}' in mapping_qc; cannot compute repeat masks"
+            )
+        baseline = float(baseline_by_sample[sample])
         threshold = baseline * float(repeat_depth_ratio)
 
         repeat_mask = np.zeros_like(arr, dtype=bool)
