@@ -121,9 +121,9 @@ rule filter_genotyping_variants:
     params:
         min_variant_qual=config.get("genotyping", {}).get("min_variant_qual", 20.0),
         min_variant_depth=config.get("genotyping", {}).get("min_variant_depth", 10),
-        fixed_af_min=config.get("genotyping", {}).get("fixed_af_min", 0.9),
-        mixed_af_min=config.get("genotyping", {}).get("mixed_af_min", 0.2),
-        mixed_af_max=config.get("genotyping", {}).get("mixed_af_max", 0.8),
+        fixed_af_min=config.get("genotyping", {}).get("fixed_af_min", 0.6),
+        mixed_af_min=config.get("genotyping", {}).get("mixed_af_min", 0.4),
+        mixed_af_max=config.get("genotyping", {}).get("mixed_af_max", 0.6),
         low_mapping_rate_threshold=config.get("genotyping", {}).get("low_mapping_rate_threshold", 0.8),
         high_unmapped_rate_threshold=config.get("genotyping", {}).get("high_unmapped_rate_threshold", 0.2),
         large_gap_threshold=config.get("genotyping", {}).get("large_gap_threshold", 0.1),
