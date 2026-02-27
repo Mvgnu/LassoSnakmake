@@ -1,22 +1,34 @@
+HOLDOUT_TRUTH_SOURCE = str(
+    config.get("evaluation_holdout", {}).get("truth_source", "validated_faa")
+).strip().lower()
+
+
 rule make_holdout_cases:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
         contigs_tsv=f"{OUTPUT_DIR}/genomes/contigs.tsv",
+        cds_tsv=f"{OUTPUT_DIR}/genomes/cds.tsv",
+        dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv"
+        if HOLDOUT_TRUTH_SOURCE == "dataset"
+        else [],
         validated_faa=lambda wc: config.get("evaluation_holdout", {}).get(
             "validated_faa", f"{INPUT_DIR}/validated_precursors.faa"
-        ),
+        )
+        if HOLDOUT_TRUTH_SOURCE == "validated_faa"
+        else [],
     output:
         cases_tsv=f"{OUTPUT_DIR}/bench/holdout/holdout_cases.tsv",
     params:
         window_nt=config.get("evaluation_holdout", {}).get("window_nt", 20000),
         limit_gbks=config.get("evaluation_holdout", {}).get("limit_gbks", 0),
         limit_loci=config.get("evaluation_holdout", {}).get("limit_loci", 0),
+        truth_source=HOLDOUT_TRUTH_SOURCE,
     log:
         "logs/make_holdout_cases.log",
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/make_holdout_cases.py"
+        "../scripts/evaluation/make_holdout_cases.py"
 
 
 rule run_holdout_identity:
@@ -24,21 +36,27 @@ rule run_holdout_identity:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
         cases_tsv=f"{OUTPUT_DIR}/bench/holdout/holdout_cases.tsv",
         orfs_tsv=f"{OUTPUT_DIR}/orfs/orfs.tsv",
+        dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv"
+        if HOLDOUT_TRUTH_SOURCE == "dataset"
+        else [],
         validated_faa=lambda wc: config.get("evaluation_holdout", {}).get(
             "validated_faa", f"{INPUT_DIR}/validated_precursors.faa"
-        ),
+        )
+        if HOLDOUT_TRUTH_SOURCE == "validated_faa"
+        else [],
     output:
         topk_tsv=f"{OUTPUT_DIR}/bench/holdout/identity/holdout_topk.tsv",
         summary_json=f"{OUTPUT_DIR}/bench/holdout/identity/holdout_summary.json",
     params:
         method=config.get("evaluation_holdout", {}).get("method", "identity_loo"),
         cluster_hits=config.get("evaluation_holdout", {}).get("cluster_hits", False),
+        truth_source=HOLDOUT_TRUTH_SOURCE,
     log:
         "logs/run_holdout_identity.log",
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/run_holdout_identity.py"
+        "../scripts/evaluation/run_holdout_identity.py"
 
 
 rule compare_holdout_methods:
@@ -53,4 +71,4 @@ rule compare_holdout_methods:
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/compare_holdout.py"
+        "../scripts/evaluation/compare_holdout.py"

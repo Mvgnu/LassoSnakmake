@@ -497,6 +497,10 @@ properties:
       enabled:
         type: bool
         default: false
+      truth_source:
+        type: str
+        default: "validated_faa"
+        enum: ["validated_faa", "dataset"]
       validated_faa:
         type: str
         default: "input/validated_precursors.faa"

@@ -211,10 +211,22 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
 
     eval_cfg = config.get("evaluation_holdout", {})
     if isinstance(eval_cfg, dict) and bool(eval_cfg.get("enabled", False)):
-        validated_faa = eval_cfg.get("validated_faa")
-        if validated_faa is None or str(validated_faa).strip() == "":
+        truth_source = str(eval_cfg.get("truth_source", "validated_faa"))
+        if truth_source == "validated_faa":
+            validated_faa = eval_cfg.get("validated_faa")
+            if validated_faa is None or str(validated_faa).strip() == "":
+                raise ValueError(
+                    "Invalid config: 'evaluation_holdout.truth_source=validated_faa' requires non-empty 'evaluation_holdout.validated_faa'"
+                )
+        elif truth_source == "dataset":
+            if not _enabled(config, "dataset", default=False):
+                raise ValueError(
+                    "Invalid config: 'evaluation_holdout.truth_source=dataset' requires 'dataset.enabled=true'"
+                )
+        else:
             raise ValueError(
-                "Invalid config: 'evaluation_holdout.enabled=true' requires non-empty 'evaluation_holdout.validated_faa'"
+                "Invalid config: unsupported 'evaluation_holdout.truth_source' value "
+                f"'{truth_source}'"
             )
 
     codon_cfg = config.get("codon_usage", {})

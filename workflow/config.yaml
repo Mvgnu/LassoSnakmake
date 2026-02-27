@@ -147,6 +147,7 @@ probe_validation:
 
 evaluation_holdout:
   enabled: false
+  truth_source: "validated_faa"  # validated_faa | dataset
   validated_faa: "input/validated_precursors.faa"
   window_nt: 20000
   limit_gbks: 0

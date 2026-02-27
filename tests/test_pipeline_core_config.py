@@ -173,7 +173,20 @@ def test_normalize_config_rejects_evaluation_holdout_without_validated_faa() -> 
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
     invalid.setdefault("evaluation_holdout", {})
     invalid["evaluation_holdout"]["enabled"] = True
+    invalid["evaluation_holdout"]["truth_source"] = "validated_faa"
     invalid["evaluation_holdout"]["validated_faa"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_dataset_truth_source_without_dataset_enabled() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("evaluation_holdout", {})
+    invalid["evaluation_holdout"]["enabled"] = True
+    invalid["evaluation_holdout"]["truth_source"] = "dataset"
+    invalid["dataset"]["enabled"] = False
 
     with pytest.raises(ValueError):
         normalize_config(invalid, schema)
