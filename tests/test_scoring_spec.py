@@ -53,7 +53,9 @@ def _write_dataset(path: Path) -> None:
     ).to_csv(path, sep="\t", index=False)
 
 
-def test_hmm_and_rules_scores_cover_all_candidates(tmp_path: Path) -> None:
+def test_hmm_and_rules_scores_cover_all_candidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     dataset_tsv = tmp_path / "dataset.tsv"
     hmm_profile = tmp_path / "classifier.hmm"
     hmm_out = tmp_path / "hmm_scores.tsv"
@@ -61,13 +63,35 @@ def test_hmm_and_rules_scores_cover_all_candidates(tmp_path: Path) -> None:
     _write_dataset(dataset_tsv)
     hmm_profile.write_text("HMMER3/f", encoding="utf-8")
 
-    score_hmm(dataset_tsv, hmm_out, hmm_profile)
+    def _fake_hmmsearch(
+        hmm_profile: Path,
+        candidate_faa: Path,
+        out_tbl: Path,
+        hmmsearch_bin: str,
+    ) -> None:
+        _ = (hmm_profile, candidate_faa, hmmsearch_bin)
+        out_tbl.write_text(
+            "\n".join(
+                [
+                    "# hmmer tblout",
+                    "c1 - model - 1e-25 48.5 0.0",
+                    "c2 - model - 0.5 11.0 0.0",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr("workflow.scripts.scoring.score_hmm._run_hmmsearch", _fake_hmmsearch)
+
+    score_hmm(dataset_tsv, hmm_out, hmm_profile, evalue_cutoff=1e-2)
     score_rules(dataset_tsv, rules_out)
 
     hmm = pd.read_csv(hmm_out, sep="\t")
     rules = pd.read_csv(rules_out, sep="\t")
 
     assert hmm["candidate_id"].tolist() == ["c1", "c2"]
+    assert hmm["hmm_hit"].tolist() == [True, False]
     assert rules["candidate_id"].tolist() == ["c1", "c2"]
     assert set(hmm.columns) == {"candidate_id", "hmm_hit", "hmm_evalue", "hmm_bitscore"}
     assert set(rules.columns) == {"candidate_id", "rule_score", "rule_failed_constraints", "rule_pass"}

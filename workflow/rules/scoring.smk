@@ -39,6 +39,7 @@ rule score_hmm:
         tsv=f"{OUTPUT_DIR}/scoring/hmm_scores.tsv",
     params:
         evalue_cutoff=config.get("scoring", {}).get("hmm_evalue_cutoff", 0.01),
+        hmmsearch_bin=config.get("scoring", {}).get("hmmsearch_bin", "hmmsearch"),
     log:
         "logs/score_hmm.log",
     conda:

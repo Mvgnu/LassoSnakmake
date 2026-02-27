@@ -50,6 +50,7 @@ scoring:
   hmm_profile: "input/classifier.hmm"
   hmm_build_faa: null
   hmmbuild_bin: "hmmbuild"
+  hmmsearch_bin: "hmmsearch"
   mafft_bin: "mafft"
   hmm_evalue_cutoff: 0.01
   rules_profile: {}

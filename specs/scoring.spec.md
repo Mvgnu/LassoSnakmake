@@ -41,6 +41,10 @@ status: "active"
 - HMM profile builds are deterministic:
   - candidate ordering is stable (`candidate_id` sort for dataset mode)
   - MAFFT/HMMER calls are run in single-thread deterministic mode.
+- HMM scoring uses real `hmmsearch` against candidate peptide FASTA:
+  - per-candidate best full-sequence hit (`--tblout`) is selected deterministically (bitscore desc, evalue asc tie-break)
+  - `hmm_hit` is thresholded by `scoring.hmm_evalue_cutoff`
+  - `hmm_evalue` and `hmm_bitscore` carry the best hit statistics when present
 - Every emitted TSV includes:
   - candidate_id (primary key)
   - score columns with stable names

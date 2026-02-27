@@ -166,6 +166,9 @@ properties:
       hmmbuild_bin:
         type: str
         default: "hmmbuild"
+      hmmsearch_bin:
+        type: str
+        default: "hmmsearch"
       mafft_bin:
         type: str
         default: "mafft"
