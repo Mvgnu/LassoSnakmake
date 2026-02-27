@@ -4,9 +4,10 @@ import pandas as pd
 import pytest
 
 torch = pytest.importorskip("torch")
-from workflow.scripts.score_esm import score_esm
-from workflow.scripts.score_hmm import score_hmm
-from workflow.scripts.score_rules import score_rules
+from workflow.scripts.scoring.build_hmm import build_hmm_profile
+from workflow.scripts.scoring.score_esm import score_esm
+from workflow.scripts.scoring.score_hmm import score_hmm
+from workflow.scripts.scoring.score_rules import score_rules
 
 
 def _write_dataset(path: Path) -> None:
@@ -149,3 +150,69 @@ def test_esm_top_n_grouped_scoring_uses_locus_groups(tmp_path: Path) -> None:
     assert float(row["esm_similarity_score"]) > 0.99
     # top-2 grouped: mean(best L1, best L2) = mean(1.0, 0.0)
     assert abs(float(row["esm_top_n_mean_similarity"]) - 0.5) < 1e-6
+
+
+def test_build_hmm_profile_from_dataset_uses_dataset_candidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset_tsv = tmp_path / "dataset.tsv"
+    out_hmm = tmp_path / "profile.hmm"
+    _write_dataset(dataset_tsv)
+
+    commands: list[list[str]] = []
+
+    def _fake_run(cmd: list[str], stdout_path: Path | None = None) -> None:
+        commands.append(cmd)
+        if stdout_path is not None:
+            stdout_path.write_text(">aligned\nMKT-\n", encoding="utf-8")
+            return
+        out_hmm.write_text("HMMER3/f\n", encoding="utf-8")
+
+    monkeypatch.setattr("workflow.scripts.scoring.build_hmm._run_checked", _fake_run)
+
+    build_hmm_profile(
+        mode="build_from_dataset",
+        out_hmm=out_hmm,
+        dataset_tsv=dataset_tsv,
+        hmmbuild_bin="hmmbuild_tool",
+        mafft_bin="mafft_tool",
+    )
+
+    raw_faa = tmp_path / ".hmm_build/candidates.raw.faa"
+    assert raw_faa.exists()
+    raw_text = raw_faa.read_text(encoding="utf-8")
+    assert ">c1" in raw_text
+    assert ">c2" in raw_text
+    assert out_hmm.exists()
+    assert commands[0][0] == "mafft_tool"
+    assert commands[1][0] == "hmmbuild_tool"
+
+
+def test_build_hmm_profile_from_fasta_uses_source_faa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_faa = tmp_path / "source.faa"
+    out_hmm = tmp_path / "profile.hmm"
+    source_faa.write_text(">x2\nMKT\n>x1\nGGGGCC\n", encoding="utf-8")
+
+    def _fake_run(cmd: list[str], stdout_path: Path | None = None) -> None:
+        if stdout_path is not None:
+            stdout_path.write_text(">aligned\nMKT-\n", encoding="utf-8")
+            return
+        out_hmm.write_text("HMMER3/f\n", encoding="utf-8")
+
+    monkeypatch.setattr("workflow.scripts.scoring.build_hmm._run_checked", _fake_run)
+
+    build_hmm_profile(
+        mode="build_from_fasta",
+        out_hmm=out_hmm,
+        source_faa=source_faa,
+        hmmbuild_bin="hmmbuild_tool",
+        mafft_bin="mafft_tool",
+    )
+
+    raw_faa = tmp_path / ".hmm_build/candidates.raw.faa"
+    assert raw_faa.exists()
+    raw_text = raw_faa.read_text(encoding="utf-8")
+    assert raw_text.index(">x1") < raw_text.index(">x2")
+    assert out_hmm.exists()

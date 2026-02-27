@@ -4,22 +4,26 @@ description: "Multi-modal scoring (HMM, rules, ESM similarity) emitting candidat
 paths:
   current:
     - "workflow/rules/scoring.smk"
-    - "workflow/scripts/score_hmm.py"
-    - "workflow/scripts/score_rules.py"
-    - "workflow/scripts/score_esm.py"
+    - "workflow/scripts/scoring/build_hmm.py"
+    - "workflow/scripts/scoring/score_hmm.py"
+    - "workflow/scripts/scoring/score_rules.py"
+    - "workflow/scripts/scoring/score_esm.py"
   target:
     - "workflow/rules/scoring.smk"
-    - "workflow/scripts/score_hmm.py"
-    - "workflow/scripts/score_rules.py"
-    - "workflow/scripts/score_esm.py"
+    - "workflow/scripts/scoring/build_hmm.py"
+    - "workflow/scripts/scoring/score_hmm.py"
+    - "workflow/scripts/scoring/score_rules.py"
+    - "workflow/scripts/scoring/score_esm.py"
 exports:
+  - "output/scoring/candidate_profile.hmm (optional; when scoring.hmm_profile_mode != provided)"
   - "output/scoring/hmm_scores.tsv"
   - "output/scoring/rules_scores.tsv"
   - "output/scoring/esm_scores.tsv"
 consumes:
   - "dataset TSV/FASTA"
   - "embeddings outputs (if enabled)"
-  - "input/classifier.hmm"
+  - "input/classifier.hmm (provided mode)"
+  - "config.scoring.hmm_build_faa (build_from_fasta mode)"
   - "input/holdout.pt + holdout_ids.txt"
   - "optional rules profile: scoring.rules_profile_path (JSON/YAML)"
 verification:
@@ -30,6 +34,13 @@ status: "active"
 # Scoring Domain (v2)
 
 ## Invariants
+- HMM profile source is explicit and config-gated:
+  - `scoring.hmm_profile_mode=provided`: consume `scoring.hmm_profile`
+  - `scoring.hmm_profile_mode=build_from_dataset`: build profile from `output/candidates/precursor_dataset.tsv`
+  - `scoring.hmm_profile_mode=build_from_fasta`: build profile from `scoring.hmm_build_faa`
+- HMM profile builds are deterministic:
+  - candidate ordering is stable (`candidate_id` sort for dataset mode)
+  - MAFFT/HMMER calls are run in single-thread deterministic mode.
 - Every emitted TSV includes:
   - candidate_id (primary key)
   - score columns with stable names
@@ -56,3 +67,4 @@ status: "active"
 - Fixture run produces at least one row per candidate when scoring enabled.
 - ESM tests assert grouped Top-N locus scoring behavior.
 - Rules tests assert profile constraints and pass/fail semantics.
+- HMM build tests assert both dataset and external FASTA modes produce deterministic profile artifacts and are consumed by `score_hmm`.

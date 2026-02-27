@@ -36,12 +36,12 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 1. `pipeline_core`: config normalization + manifest/provenance
 2. `contracts`: shared schemas/validators/ID+coordinate conventions
 3. `genotyping` (optional): read-based bacterial genotyping truth layer + outlier tracking
-4. `genome_ingest`: canonical contig FASTA + contig metadata TSV
+4. `genome_ingest`: canonical contig FASTA + contig metadata TSV + canonical CDS metadata TSV (`output/genomes/cds.tsv`)
 5. `orf_harvesting`: 6-frame ORFs + SQLite index + peptide recurrence
 6. `peptide_mapping`: AA -> ORF/DNA occurrences + windows
 7. `dataset`: stable candidate set from lab anchors/motifs
 8. `embeddings`: deterministic embedding tensor + metadata
-9. `scoring`: HMM/rules/ESM modality scores
+9. `scoring`: HMM/rules/ESM modality scores (with optional deterministic HMM profile build from dataset candidates or external FASTA)
 10. `ranking`: deterministic merged ranking with tie-breaks
 11. `conservation`: recurrence/identity + codon-shuffle empirical nulls
 12. `qc_validation`: cross-domain contract and consistency checks
@@ -62,6 +62,7 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 - Null-model RNG is deterministic (`config.seed` + derived per-candidate/per-iteration seeds).
 - Domain interfaces are contract-validated (TSV/FASTA/SQLite/JSON).
 - Rules are conda-bound for reproducible execution (`snakemake --use-conda`).
+- Genetic code usage is config-driven via `genetic_table` (default 11) and propagated across ORF/codon/conservation/effects domains.
 
 ## Environment Contracts
 - `workflow/envs/core.yaml`: baseline pipeline Python stack for non-embedding domains.
@@ -72,6 +73,7 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 - `within_aa_permutation` (default): preserves per-AA codon multiset.
 - `synonymous_replacement`: uniform synonymous replacement.
 - `weighted_synonymous_replacement` (opt-in): weighted synonymous replacement from `codon_usage.json`.
+  - CDS-based codon usage is sourced from `genome_ingest` `cds.tsv` (single source of truth), not per-domain GBK parsing.
   - Requires: `codon_usage.enabled=true`
   - Key knobs:
     - `conservation.codon_usage_scope`: `per_genome` | `global`
@@ -80,8 +82,7 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 
 ## Embeddings Notes
 - `embeddings.backend=esm2` uses masked-residue pooling and requires HuggingFace `transformers`.
-- Long sequence embedding is native (`workflow/scripts/esm_long_embedder.py`).
-- `aa_composition` backend uses a fixed 20-AA basis and is deterministic.
+- Long sequence embedding is native (`workflow/scripts/embeddings/esm_long_embedder.py`).
 
 ## Holdout Evaluation Notes
 - Enabled with `evaluation_holdout.enabled=true`.
@@ -119,6 +120,7 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
   - `genotyping.consensus.policy=iupac` emits one consensus genome per sample with mixed-site ambiguity encoded via IUPAC codes.
   - `genotyping.consensus.mask_ambiguous_with_n=true` enforces `N` masking for ambiguous calls.
 - Optional variant-to-proteome effects output is contractized (`variant_effects.tsv`).
+  - Effects projection consumes canonical ingest outputs (`output/genomes/cds.tsv`, `output/genomes/contigs.fna`) rather than reparsing GBK.
 
 ## Quick Verification
 - Dry-run full smoke DAG:

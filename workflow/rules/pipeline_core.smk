@@ -7,7 +7,7 @@ rule validate_config:
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/validate_config.py"
+        "../scripts/core/validate_config.py"
 
 
 rule write_manifest:
@@ -23,6 +23,7 @@ rule write_manifest:
             str(config.get("dataset", {}).get("lab_csv", "")),
             str(config.get("peptide_mapping", {}).get("query_tsv", "")),
             str(config.get("scoring", {}).get("hmm_profile", "")),
+            str(config.get("scoring", {}).get("hmm_build_faa", "")),
             str(config.get("scoring", {}).get("esm_reference_pt", "")),
             str(config.get("scoring", {}).get("esm_reference_ids", "")),
             str(config.get("evaluation_holdout", {}).get("validated_faa", "")),
@@ -33,4 +34,4 @@ rule write_manifest:
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/write_manifest.py"
+        "../scripts/core/write_manifest.py"

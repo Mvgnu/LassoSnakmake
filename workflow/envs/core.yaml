@@ -6,6 +6,8 @@ channels:
 dependencies:
   - python=3.12
   - biopython>=1.83
+  - hmmer>=3.3
+  - mafft>=7.5
   - numpy>=1.26
   - pandas>=2.2
   - pyyaml>=6.0

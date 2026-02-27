@@ -1,19 +1,28 @@
 """Shared pipeline contracts and validation helpers."""
 
+from .codons import codon_maps_for_table
 from .coords import validate_interval, validate_strand_frame
-from .embeddings import validate_embeddings_alignment, validate_embeddings_meta
+from .embeddings import (
+    LongEmbeddingConfig,
+    validate_embeddings_alignment,
+    validate_embeddings_meta,
+)
 from .fasta import parse_kv_header, validate_fasta_headers
 from .ids import candidate_id, orf_id, peptide_hash
 from .json_contracts import (
+    CodonUsagePayload,
+    CodonUsageProfile,
     validate_codon_usage_payload,
     validate_genotyping_report,
     validate_holdout_summary,
     validate_qc_report,
     validate_run_manifest,
 )
+from .orf_types import TransientORF
 from .sqlite_contracts import validate_orf_index_sqlite
 from .tsv import (
     REQUIRED_COLUMNS,
+    validate_cds_features_tsv,
     validate_columns,
     validate_conservation_frameaware_tsv,
     validate_conservation_metrics_tsv,
@@ -39,9 +48,15 @@ from .tsv import (
 __all__ = [
     "REQUIRED_COLUMNS",
     "candidate_id",
+    "codon_maps_for_table",
+    "CodonUsagePayload",
+    "CodonUsageProfile",
+    "LongEmbeddingConfig",
+    "TransientORF",
     "orf_id",
     "peptide_hash",
     "parse_kv_header",
+    "validate_cds_features_tsv",
     "validate_columns",
     "validate_conservation_frameaware_tsv",
     "validate_conservation_metrics_tsv",

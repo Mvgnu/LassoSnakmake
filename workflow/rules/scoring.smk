@@ -1,18 +1,50 @@
+HMM_PROFILE_MODE = str(
+    config.get("scoring", {}).get("hmm_profile_mode", "provided")
+).strip().lower()
+HMM_BUILT_PROFILE = f"{OUTPUT_DIR}/scoring/candidate_profile.hmm"
+
+
+rule build_hmm_profile:
+    input:
+        manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
+        dataset_tsv=lambda wc: f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv"
+        if HMM_PROFILE_MODE == "build_from_dataset"
+        else [],
+        source_faa=lambda wc: config.get("scoring", {}).get("hmm_build_faa")
+        if HMM_PROFILE_MODE == "build_from_fasta"
+        and config.get("scoring", {}).get("hmm_build_faa") not in {None, ""}
+        else [],
+    output:
+        hmm=HMM_BUILT_PROFILE,
+    params:
+        mode=HMM_PROFILE_MODE,
+        hmmbuild_bin=config.get("scoring", {}).get("hmmbuild_bin", "hmmbuild"),
+        mafft_bin=config.get("scoring", {}).get("mafft_bin", "mafft"),
+    log:
+        "logs/build_hmm_profile.log",
+    conda:
+        "../envs/core.yaml",
+    script:
+        "../scripts/scoring/build_hmm.py"
+
+
 rule score_hmm:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
         dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv",
+        hmm_profile=lambda wc: HMM_BUILT_PROFILE
+        if HMM_PROFILE_MODE in {"build_from_dataset", "build_from_fasta"}
+        else config.get("scoring", {}).get("hmm_profile", f"{INPUT_DIR}/classifier.hmm"),
     output:
         tsv=f"{OUTPUT_DIR}/scoring/hmm_scores.tsv",
     params:
-        hmm_profile=config.get("scoring", {}).get("hmm_profile", f"{INPUT_DIR}/classifier.hmm"),
         evalue_cutoff=config.get("scoring", {}).get("hmm_evalue_cutoff", 0.01),
     log:
         "logs/score_hmm.log",
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/score_hmm.py"
+        "../scripts/scoring/score_hmm.py"
 
 
 rule score_rules:
@@ -29,7 +61,7 @@ rule score_rules:
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/score_rules.py"
+        "../scripts/scoring/score_rules.py"
 
 
 rule score_esm:
@@ -48,4 +80,4 @@ rule score_esm:
     conda:
         "../envs/embeddings.yaml",
     script:
-        "../scripts/score_esm.py"
+        "../scripts/scoring/score_esm.py"

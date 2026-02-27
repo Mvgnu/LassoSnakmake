@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from workflow.scripts.validate_config import normalize_config
+from workflow.scripts.core.validate_config import normalize_config
 
 
 def _load_yaml(path: Path) -> dict:
@@ -46,6 +46,30 @@ def test_normalize_config_rejects_esm_without_embeddings() -> None:
     invalid["scoring"]["enabled"] = True
     invalid["scoring"]["esm_enabled"] = True
     invalid["embeddings"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_hmm_build_from_fasta_without_source_faa() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["scoring"]["enabled"] = True
+    invalid["scoring"]["hmm_enabled"] = True
+    invalid["scoring"]["hmm_profile_mode"] = "build_from_fasta"
+    invalid["scoring"]["hmm_build_faa"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_hmm_provided_mode_without_profile() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["scoring"]["enabled"] = True
+    invalid["scoring"]["hmm_enabled"] = True
+    invalid["scoring"]["hmm_profile_mode"] = "provided"
+    invalid["scoring"]["hmm_profile"] = ""
 
     with pytest.raises(ValueError):
         normalize_config(invalid, schema)
@@ -215,12 +239,13 @@ def test_normalize_config_rejects_invalid_genotyping_af_thresholds() -> None:
         normalize_config(invalid, schema)
 
 
-def test_normalize_config_rejects_genotyping_effects_without_reference_gbk() -> None:
+def test_normalize_config_rejects_genotyping_effects_without_genome_ingest() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
     invalid.setdefault("genotyping", {})
     invalid["genotyping"]["enabled"] = True
-    invalid["genotyping"]["reference_gbk"] = None
+    invalid.setdefault("genome_ingest", {})
+    invalid["genome_ingest"]["enabled"] = False
     invalid.setdefault("genotyping", {}).setdefault("effects", {})
     invalid["genotyping"]["effects"]["enabled"] = True
 

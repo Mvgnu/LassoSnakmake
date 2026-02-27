@@ -4,10 +4,10 @@ description: "Anchor around lab motifs/loci and emit precursor candidate set wit
 paths:
   current:
     - "workflow/rules/dataset.smk"
-    - "workflow/scripts/generate_dataset.py"
+    - "workflow/scripts/dataset/generate_dataset.py"
   target:
     - "workflow/rules/dataset.smk"
-    - "workflow/scripts/generate_dataset.py"
+    - "workflow/scripts/dataset/generate_dataset.py"
 exports:
   - "output/candidates/precursor_dataset.faa"
   - "output/candidates/precursor_dataset.tsv"
@@ -24,6 +24,8 @@ status: "active"
 
 ## Scope
 - Generate precursor candidates anchored to lab-defined motifs/loci.
+- Match core AA motifs against ORF AA outputs from `orf_harvesting` on a per-genome basis.
+- Provide deterministic candidate sequences that can optionally seed HMM profile construction in `scoring` (`hmm_profile_mode=build_from_dataset`).
 - Emit both:
   - peptide sequences (FASTA)
   - rich metadata (TSV) including coordinate pointers for downstream mapping/conservation.
@@ -33,6 +35,9 @@ status: "active"
   - candidate_id = blake2b(genome_id, contig_id, strand, frame, nt_start_core, nt_end_core, peptide_seq, anchor_id)
 - TSV must include coordinate anchors:
   - enough to re-fetch DNA windows later without re-parsing GBK features
+- ORF-driven matching is authoritative:
+  - candidates are generated from `orfs.tsv` peptide sequences (not direct genome NT motif search)
+  - processing is deterministic per genome (`genome_id`) and per ORF ordering
 - N/C-term extension gating is explicit and deterministic:
   - `nterm_extension_aa = core_match_start_aa`
   - `cterm_extension_aa = peptide_len_aa - (core_match_start_aa + core_len_aa)`

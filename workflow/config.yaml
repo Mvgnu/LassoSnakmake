@@ -1,4 +1,5 @@
 seed: 42
+genetic_table: 11
 input_dir: "input"
 output_dir: "output"
 
@@ -33,13 +34,11 @@ peptide_mapping:
 
 embeddings:
   enabled: false
-  backend: "aa_composition"
+  backend: "esm2"
   model: "facebook/esm2_t6_8M_UR50D"
   layer: -1
-  batch_size: 32
   max_residues: 1022
-  chunk_stride: 0
-  max_batch_residues: 12000
+  chunk_overhang: 0
   device: "cpu"
 
 scoring:
@@ -47,7 +46,11 @@ scoring:
   hmm_enabled: false
   rules_enabled: false
   esm_enabled: false
+  hmm_profile_mode: "provided"  # provided | build_from_dataset | build_from_fasta
   hmm_profile: "input/classifier.hmm"
+  hmm_build_faa: null
+  hmmbuild_bin: "hmmbuild"
+  mafft_bin: "mafft"
   hmm_evalue_cutoff: 0.01
   rules_profile: {}
   rules_profile_path: null
@@ -113,7 +116,6 @@ conservation:
   codon_usage_scope: "per_genome"
   codon_usage_basis: "cds"
   codon_usage_pseudocount: 1.0
-  frameaware_stop_policy: "strict_no_stop"
   frameaware_null_basis: "core_frame0"
   top_n: 50
 

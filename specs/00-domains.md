@@ -22,33 +22,35 @@ pipeline e2e verifiable and reproducible.
    - Optional consensus-contig emission in genome_ingest contract shape for downstream reuse.
 3. `genome_ingest` (`workflow/rules/genome_ingest.smk`):
    - Canonicalizes inputs (GBK/FASTA) into stable contig FASTA + metadata for downstream coordinate extraction.
+   - Emits canonical CDS feature metadata (`output/genomes/cds.tsv`) as shared CDS truth for downstream domains.
    - When genotyping consensus mode is enabled, projects `output/genotyping/consensus/contigs.*` into canonical genome ingest outputs.
 4. `orf_harvesting` (`workflow/rules/orf_harvesting.smk`):
-   - Enumerates ORFs beyond CDS (6 frames) + optional CDS extraction, indexes in SQLite, emits recurrence tables.
+   - Enumerates ORFs beyond CDS (6 frames) + optional CDS extraction from ingest `cds.tsv`, indexes in SQLite, emits recurrence tables.
 5. `peptide_mapping` (`workflow/rules/peptide_mapping.smk`):
-   - Given AA sequences (queries or candidate peptides), finds all encoding ORFs + DNA windows (alt starts/leaders/fragments).
+   - Given AA sequences (queries or candidate peptides), finds all encoding ORFs + DNA windows in the start-to-stop ORF universe.
 6. `dataset` (`workflow/rules/dataset.smk`):
    - Anchors around lab motifs, emits precursor candidates with stable IDs + coordinate pointers into genomes/ORFs.
    - Supports configurable N/C-term extension gating (`0` or configured min/max AA range per side).
 7. `embeddings` (`workflow/rules/embeddings.smk`):
    - Computes ESM embeddings with deterministic ordering + metadata.
-   - Includes native long-sequence chunking/masking utility (`workflow/scripts/esm_long_embedder.py`).
+   - Includes native long-sequence chunking/masking utility (`workflow/scripts/embeddings/esm_long_embedder.py`).
 8. `scoring` (`workflow/rules/scoring.smk`):
    - Multi-modal scoring (HMM / rules / ESM similarity) emitting contract TSVs keyed by candidate_id.
+   - Supports optional deterministic HMM profile construction from dataset candidates or external FASTA before HMM scoring.
    - ESM scoring includes grouped Top-N mean by `locus=` reference metadata.
    - Rules scoring supports profile-driven constraints (`scoring.rules_profile` / `scoring.rules_profile_path`).
 9. `ranking` (`workflow/rules/ranking.smk`):
    - Joins scoring tables, applies configurable weights/filters, emits ranked candidates with stable tie-breaks.
 10. `codon_usage` (`workflow/rules/codon_usage.smk`, optional):
-   - Builds organism-derived codon-usage probability profiles from configured basis (`cds` or `six_frame_highconf`).
+   - Builds organism-derived codon-usage probability profiles from configured basis (`cds` via ingest `cds.tsv` or `six_frame_highconf` via ORFs).
    - Exports deterministic `codon_usage.json` consumed by weighted conservation nulls.
 11. `conservation` (`workflow/rules/conservation.smk`):
    - Empirical null distributions (codon shuffles) + cross-genome mapping from peptide_mapping outputs.
    - Default null shuffle mode preserves per-AA codon multisets (`within_aa_permutation`), with explicit fallback mode (`synonymous_replacement`).
    - Optional weighted null (`weighted_synonymous_replacement`) consumes codon usage profiles with explicit scope (`per_genome` or `global`).
-12. `conservation_frameaware` (`workflow/scripts/check_conservation_frameaware.py`, optional):
+12. `conservation_frameaware` (`workflow/scripts/conservation/check_conservation_frameaware.py`, optional):
    - Optional frame-aware translated survival/identity metrics in a separate output contract.
-   - Uses explicit 0-based frame offsets and configurable stop/null policies (`conservation.frameaware_stop_policy`, `conservation.frameaware_null_basis`).
+   - Uses explicit 0-based frame offsets, fixed terminal-stop trimming (internal stops rejected), and configurable null basis (`conservation.frameaware_null_basis`).
 13. `probe_validation` (`workflow/rules/probe_validation.smk`, optional):
    - Optional stochastic probe benchmark (positives vs sampled ORF decoys) with pluggable embedding backend.
 14. `evaluation_holdout` (`workflow/rules/evaluation_holdout.smk`, optional):

@@ -3,6 +3,10 @@ properties:
   seed:
     type: int
     default: 42
+  genetic_table:
+    type: int
+    default: 11
+    minimum: 1
   input_dir:
     type: str
     default: "input"
@@ -113,29 +117,22 @@ properties:
         default: false
       backend:
         type: str
-        default: "aa_composition"
+        default: "esm2"
+        enum: ["esm2"]
       model:
         type: str
         default: "facebook/esm2_t6_8M_UR50D"
       layer:
         type: int
         default: -1
-      batch_size:
-        type: int
-        default: 32
-        minimum: 1
       max_residues:
         type: int
         default: 1022
         minimum: 32
-      chunk_stride:
+      chunk_overhang:
         type: int
         default: 0
         minimum: 0
-      max_batch_residues:
-        type: int
-        default: 12000
-        minimum: 64
       device:
         type: str
         default: "cpu"
@@ -156,9 +153,22 @@ properties:
       esm_enabled:
         type: bool
         default: false
+      hmm_profile_mode:
+        type: str
+        default: "provided"
+        enum: ["provided", "build_from_dataset", "build_from_fasta"]
       hmm_profile:
         type: str
         default: "input/classifier.hmm"
+      hmm_build_faa:
+        type: [str, "null"]
+        default: null
+      hmmbuild_bin:
+        type: str
+        default: "hmmbuild"
+      mafft_bin:
+        type: str
+        default: "mafft"
       hmm_evalue_cutoff:
         type: float
         default: 0.01
@@ -384,10 +394,6 @@ properties:
         type: float
         default: 1.0
         minimum: 0.0
-      frameaware_stop_policy:
-        type: str
-        default: "strict_no_stop"
-        enum: ["strict_no_stop", "allow_terminal_stop"]
       frameaware_null_basis:
         type: str
         default: "core_frame0"

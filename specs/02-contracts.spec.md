@@ -10,12 +10,15 @@ paths:
     - "workflow/contracts/coords.py"
     - "workflow/contracts/json_contracts.py"
     - "workflow/contracts/embeddings.py"
+    - "workflow/contracts/orf_types.py"
   target:
     - "workflow/contracts/"
 exports:
   - "validate_* functions for each TSV output schema"
   - "stable id constructors: candidate_id, orf_id, peptide_hash"
   - "coordinate helpers (0-based half-open enforcement)"
+  - "embedding config contract: LongEmbeddingConfig"
+  - "shared ORF transient type contract: TransientORF"
 consumes:
   - "none (pure validation helpers)"
 verification:
@@ -49,6 +52,7 @@ status: "active"
 - `bench/*/holdout_topk.tsv` + `bench/*/holdout_summary.json` (optional evaluation_holdout methods)
 - `ranked_candidates.tsv`
 - `candidate_occurrences.tsv` (peptide mapping output)
+- `genomes/cds.tsv` (canonical CDS coordinate metadata from genome_ingest)
 - `genotyping/samples.normalized.tsv` (optional genotyping domain)
 - `genotyping/qc/mapping_qc.tsv` (optional genotyping domain)
 - `genotyping/variants/variants.tsv` (optional genotyping domain)
