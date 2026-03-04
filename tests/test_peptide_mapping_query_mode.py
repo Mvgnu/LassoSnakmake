@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from workflow.scripts.map_peptides_to_orfs import map_peptides
+from workflow.scripts.mapping.map_peptides_to_orfs import map_peptides
 
 
 def _write_fasta(path: Path, entries: list[tuple[str, str]]) -> None:
@@ -90,3 +90,44 @@ def test_peptide_mapping_query_mode_requires_query_id(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError):
         map_peptides(query_tsv, db_path, contigs_fna, out_tsv, out_fna, source="query")
+
+
+def test_peptide_mapping_query_mode_rejects_empty_peptide_seq(tmp_path: Path) -> None:
+    query_tsv = tmp_path / "queries.tsv"
+    db_path = tmp_path / "orfs.sqlite"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "occurrences.tsv"
+    out_fna = tmp_path / "windows.fna"
+
+    pd.DataFrame([{"query_id": "q1", "peptide_seq": ""}]).to_csv(
+        query_tsv, sep="\t", index=False
+    )
+    _init_orf_db(db_path)
+    _write_fasta(contigs_fna, [("g1::c1", "ATG" * 10)])
+
+    with pytest.raises(ValueError, match="peptide_seq must be non-empty"):
+        map_peptides(query_tsv, db_path, contigs_fna, out_tsv, out_fna, source="query")
+
+
+def test_peptide_mapping_rejects_unsupported_source(tmp_path: Path) -> None:
+    query_tsv = tmp_path / "queries.tsv"
+    db_path = tmp_path / "orfs.sqlite"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "occurrences.tsv"
+    out_fna = tmp_path / "windows.fna"
+
+    pd.DataFrame([{"query_id": "q1", "peptide_seq": "MKT"}]).to_csv(
+        query_tsv, sep="\t", index=False
+    )
+    _init_orf_db(db_path)
+    _write_fasta(contigs_fna, [("g1::c1", "ATG" * 10)])
+
+    with pytest.raises(ValueError, match="Unsupported peptide_mapping source"):
+        map_peptides(
+            query_tsv,
+            db_path,
+            contigs_fna,
+            out_tsv,
+            out_fna,
+            source="auto",
+        )

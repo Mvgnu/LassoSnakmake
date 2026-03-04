@@ -25,9 +25,6 @@ def normalize_samples(samples_tsv: Path, out_tsv: Path) -> None:
     out = df.copy()
     for column in REQUIRED_COLUMNS:
         out[column] = out[column].astype(str).str.strip()
-    out = out[(out["sample_id"] != "") & (out["fastq_r1"] != "") & (out["fastq_r2"] != "")]
-    if out["sample_id"].duplicated().any():
-        raise ValueError("sample_id values must be unique in genotyping sample manifest")
     out = out.sort_values(["sample_id"], kind="mergesort")
 
     validate_genotyping_samples_tsv(out[["sample_id", "fastq_r1", "fastq_r2"]])

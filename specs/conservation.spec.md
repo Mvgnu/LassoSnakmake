@@ -4,17 +4,18 @@ description: "Empirical codon-shuffle null distributions + cross-genome mapping 
 paths:
   current:
     - "workflow/rules/conservation.smk"
-    - "workflow/scripts/check_conservation.py"
-    - "workflow/scripts/check_conservation_frameaware.py"
+    - "workflow/scripts/conservation/check_conservation.py"
+    - "workflow/scripts/conservation/check_conservation_frameaware.py"
   target:
     - "workflow/rules/conservation.smk"
-    - "workflow/scripts/check_conservation.py"
-    - "workflow/scripts/check_conservation_frameaware.py"
+    - "workflow/scripts/conservation/check_conservation.py"
+    - "workflow/scripts/conservation/check_conservation_frameaware.py"
 exports:
   - "output/conservation/conservation_metrics.tsv"
   - "output/conservation/conservation_frameaware_metrics.tsv (optional)"
 consumes:
-  - "ranking.output/scoring/ranked_candidates.tsv"
+  - "ranking.output/scoring/ranked_candidates.tsv (candidate_source=ranking)"
+  - "scoring.output/scoring/esm_scores.tsv (candidate_source=esm_scores)"
   - "peptide_mapping.output/mapping/candidate_occurrences.tsv"
   - "genome_ingest.output/genomes/contigs.fna"
   - "codon_usage.output/genomes/codon_usage.json (required when shuffle_mode=weighted_synonymous_replacement)"
@@ -26,17 +27,21 @@ status: "active"
 # Conservation Domain (v2)
 
 ## Scope
-- For top ranked candidates:
+- For top candidates selected by `conservation.candidate_source`:
+  - `ranking`: use `ranked_candidates.tsv`
+  - `esm_scores`: use `esm_scores.tsv` sorted by `esm_similarity_score` desc, tie-break `candidate_id`
   1) gather all genomic occurrences (across genomes/frames) from peptide_mapping
   2) compute observed conservation/recurrence metrics
   3) compute empirical null distribution via synonymous codon shuffling
   4) output p-values / z-scores with deterministic seeding
 - Optional (`conservation.frameaware_enabled=true`):
   - run frame-aware translated survival+identity analysis in a separate script/output.
-  - frame-aware stop policy is configurable via `conservation.frameaware_stop_policy`.
+  - frame-aware stop handling is fixed: terminal `*` is trimmed; internal `*` is rejected.
   - frame-aware null basis is configurable via `conservation.frameaware_null_basis`:
-    - `core_frame0` (default, overlapping-ORF style null),
     - `translated_frame_synonymous` (preserve translated-frame amino acids).
+    - `frame_agnostic_other_frames` (default; shuffle in the two non-candidate frames and evaluate in the candidate frame).
+  - frame-agnostic mode frame choice is configurable via:
+    - `conservation.frameaware_other_frame_selection in {cycle, random}`.
 
 ## Invariants
 - No mocking: all extraction must use real coordinates from candidate_occurrences.tsv.
@@ -68,13 +73,16 @@ Required columns:
 - null_N, null_mean, null_std
 - p_value, z_score
 - notes/warnings (optional, but stable; currently includes shuffle mode tag)
+  - includes explicit coercion tags when undefined identities are normalized for numeric contract stability:
+    - `observed_identity=undefined_to_zero`
+    - `null_identity_nan_to_zero=true`
 
 ## Porting Notes vs Root Experimental Null
 - Current primary conservation metric remains DNA-window pairwise identity + recurrence keyed by `candidate_occurrences.tsv`.
 - Root experimental implementation (`experimental/constraint_conservation`) frame-aware translated survival/identity metrics are ported as an optional separate output:
   - `output/conservation/conservation_frameaware_metrics.tsv`
-  - produced by `workflow/scripts/check_conservation_frameaware.py` when `conservation.frameaware_enabled=true`.
-  - frame-aware assumptions are explicit: 0-based frame offsets from occurrences contract, and configurable null basis (`core_frame0` vs `translated_frame_synonymous`).
+  - produced by `workflow/scripts/conservation/check_conservation_frameaware.py` when `conservation.frameaware_enabled=true`.
+  - frame-aware assumptions are explicit: 0-based frame offsets from occurrences contract, and configurable null basis (`translated_frame_synonymous` vs `frame_agnostic_other_frames`).
 
 ## Test Strategy
 - Fixture candidate with known repeated occurrence yields stable metrics and stable p-values under seed=42.

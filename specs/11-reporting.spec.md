@@ -4,10 +4,10 @@ description: "Generate human-facing report bundle from ranked, conservation, and
 paths:
   current:
     - "workflow/rules/reporting.smk"
-    - "workflow/scripts/generate_report.py"
+    - "workflow/scripts/reporting/generate_report.py"
   target:
     - "workflow/rules/reporting.smk"
-    - "workflow/scripts/generate_report.py"
+    - "workflow/scripts/reporting/generate_report.py"
 exports:
   - "output/reporting/report_summary.tsv"
   - "output/reporting/report.html"

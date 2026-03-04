@@ -27,19 +27,27 @@ PROPER_RE = re.compile(r"^\s*([0-9]+)\s+\+\s+[0-9]+\s+properly paired")
 
 def _parse_flagstat(text: str) -> tuple[int, int, int]:
     total = mapped = proper = 0
+    found_total = False
+    found_mapped = False
     for raw in text.splitlines():
         line = raw.strip()
         match = TOTAL_RE.match(line)
         if match:
             total = int(match.group(1))
+            found_total = True
             continue
         match = MAPPED_RE.match(line)
         if match:
             mapped = int(match.group(1))
+            found_mapped = True
             continue
         match = PROPER_RE.match(line)
         if match:
             proper = int(match.group(1))
+    if not found_total:
+        raise ValueError("samtools flagstat output missing total-read line")
+    if not found_mapped:
+        raise ValueError("samtools flagstat output missing mapped-read line")
     return total, mapped, proper
 
 
@@ -74,19 +82,23 @@ def qc_mapping(
                 raise FileNotFoundError(f"BAM file missing for sample '{sample_id}': {bam_path}")
 
             flagstat = run_checked([samtools, "flagstat", str(bam_path)])
-            total_reads, mapped_reads, properly_paired = _parse_flagstat(flagstat.stdout or "")
+            total_reads, mapped_reads, properly_paired = _parse_flagstat(flagstat.stdout)
 
             depth_cmd = run_checked([samtools, "depth", "-aa", str(bam_path)])
             depth_by_contig: dict[str, np.ndarray] = {}
-            for line in (depth_cmd.stdout or "").splitlines():
+            for line_no, line in enumerate(depth_cmd.stdout.splitlines(), start=1):
                 parts = line.strip().split("\t")
                 if len(parts) != 3:
-                    continue
+                    raise ValueError(
+                        f"samtools depth output malformed at line {line_no} for sample '{sample_id}'"
+                    )
                 contig_id = str(parts[0])
                 pos1 = int(parts[1])
                 depth = int(parts[2])
                 if contig_id not in contig_lengths:
-                    continue
+                    raise ValueError(
+                        f"samtools depth output reported unknown contig '{contig_id}' for sample '{sample_id}'"
+                    )
                 if contig_id not in depth_by_contig:
                     depth_by_contig[contig_id] = np.zeros((int(contig_lengths[contig_id]),), dtype=np.int32)
                 idx = pos1 - 1

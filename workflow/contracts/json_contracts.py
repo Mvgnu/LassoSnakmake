@@ -1,18 +1,34 @@
 """JSON contract validators for pipeline outputs."""
 
+from typing import TypeGuard, TypedDict
 
-from Bio.Data import CodonTable
-
-
-BACTERIAL_TABLE = CodonTable.unambiguous_dna_by_id[11]
-CODON_TO_AA = dict(BACTERIAL_TABLE.forward_table)
-AA_TO_CODONS: dict[str, set[str]] = {}
-for codon, aa in CODON_TO_AA.items():
-    AA_TO_CODONS.setdefault(aa, set()).add(codon)
+from .codons import codon_maps_for_table
 
 
-def _is_numeric(value: object) -> bool:
+class CodonUsageProfile(TypedDict):
+    total_codons: int
+    aa: dict[str, dict[str, float]]
+
+
+class CodonUsagePayload(TypedDict):
+    schema_version: int
+    genetic_table: int
+    basis: str
+    scope: str
+    pseudocount: float
+    profiles: dict[str, CodonUsageProfile]
+
+
+def _is_numeric(value: object) -> TypeGuard[int | float]:
     return isinstance(value, (int, float))
+
+
+def _aa_to_codons_for_table(genetic_table: int) -> dict[str, set[str]]:
+    _, aa_to_codons = codon_maps_for_table(
+        int(genetic_table),
+        include_stop_codons=True,
+    )
+    return {aa: set(codons) for aa, codons in aa_to_codons.items()}
 
 
 def validate_qc_report(payload: dict[str, object]) -> None:
@@ -29,7 +45,10 @@ def validate_qc_report(payload: dict[str, object]) -> None:
     summary = payload["summary"]
     if not isinstance(summary, dict):
         raise ValueError("qc_report.summary must be dict")
-    if not isinstance(payload["config_hash"], str) or not payload["config_hash"].strip():
+    if (
+        not isinstance(payload["config_hash"], str)
+        or not payload["config_hash"].strip()
+    ):
         raise ValueError("qc_report.config_hash must be non-empty string")
     if not isinstance(payload["run_id"], str) or not payload["run_id"].strip():
         raise ValueError("qc_report.run_id must be non-empty string")
@@ -65,13 +84,22 @@ def validate_run_manifest(payload: dict[str, object]) -> None:
 
     if not isinstance(payload["run_id"], str) or not payload["run_id"].strip():
         raise ValueError("run_manifest.run_id must be non-empty string")
-    if not isinstance(payload["timestamp_utc"], str) or not payload["timestamp_utc"].strip():
+    if (
+        not isinstance(payload["timestamp_utc"], str)
+        or not payload["timestamp_utc"].strip()
+    ):
         raise ValueError("run_manifest.timestamp_utc must be non-empty string")
     if payload["git_commit"] is not None and not isinstance(payload["git_commit"], str):
         raise ValueError("run_manifest.git_commit must be string or null")
-    if not isinstance(payload["config_sha256"], str) or len(payload["config_sha256"]) != 64:
+    if (
+        not isinstance(payload["config_sha256"], str)
+        or len(payload["config_sha256"]) != 64
+    ):
         raise ValueError("run_manifest.config_sha256 must be 64-char sha256 hex string")
-    if not isinstance(payload["config_normalized_path"], str) or not payload["config_normalized_path"].strip():
+    if (
+        not isinstance(payload["config_normalized_path"], str)
+        or not payload["config_normalized_path"].strip()
+    ):
         raise ValueError("run_manifest.config_normalized_path must be non-empty string")
     if not isinstance(payload["config_normalized"], dict):
         raise ValueError("run_manifest.config_normalized must be dict")
@@ -90,9 +118,13 @@ def validate_run_manifest(payload: dict[str, object]) -> None:
         raise ValueError("run_manifest.input_checksums must be dict")
     for key, value in checksums.items():
         if not isinstance(key, str) or not key.strip():
-            raise ValueError("run_manifest.input_checksums keys must be non-empty strings")
+            raise ValueError(
+                "run_manifest.input_checksums keys must be non-empty strings"
+            )
         if not isinstance(value, str) or len(value) != 64:
-            raise ValueError("run_manifest.input_checksums values must be 64-char sha256 hex strings")
+            raise ValueError(
+                "run_manifest.input_checksums values must be 64-char sha256 hex strings"
+            )
 
     versions = payload["software_versions"]
     if not isinstance(versions, dict):
@@ -105,11 +137,21 @@ def validate_run_manifest(payload: dict[str, object]) -> None:
         if not isinstance(key, str):
             raise ValueError("run_manifest.software_versions keys must be strings")
         if not isinstance(value, str) or not value.strip():
-            raise ValueError("run_manifest.software_versions values must be non-empty strings")
+            raise ValueError(
+                "run_manifest.software_versions values must be non-empty strings"
+            )
 
 
 def validate_holdout_summary(payload: dict[str, object]) -> None:
-    required_root = {"method", "run_id", "config_hash", "cluster_hits", "cases_evaluated", "ranking_topk"}
+    required_root = {
+        "method",
+        "run_id",
+        "config_hash",
+        "cluster_hits",
+        "search_scope",
+        "cases_evaluated",
+        "ranking_topk",
+    }
     missing_root = sorted(required_root - set(payload.keys()))
     if missing_root:
         raise ValueError(f"holdout_summary missing required keys: {missing_root}")
@@ -124,6 +166,12 @@ def validate_holdout_summary(payload: dict[str, object]) -> None:
         raise ValueError("holdout_summary.cases_evaluated must be int >= 0")
     if not isinstance(payload["cluster_hits"], bool):
         raise ValueError("holdout_summary.cluster_hits must be bool")
+    search_scope = payload["search_scope"]
+    if search_scope not in {"oracle_window", "genome_wide"}:
+        raise ValueError(
+            "holdout_summary.search_scope must be one of: "
+            "oracle_window, genome_wide"
+        )
 
     ranking_topk = payload["ranking_topk"]
     if not isinstance(ranking_topk, dict):
@@ -131,7 +179,9 @@ def validate_holdout_summary(payload: dict[str, object]) -> None:
     required_topk = {"top1", "top5", "top10", "top50"}
     missing_topk = sorted(required_topk - set(ranking_topk.keys()))
     if missing_topk:
-        raise ValueError(f"holdout_summary.ranking_topk missing required keys: {missing_topk}")
+        raise ValueError(
+            f"holdout_summary.ranking_topk missing required keys: {missing_topk}"
+        )
     for key in sorted(required_topk):
         value = ranking_topk[key]
         if not isinstance(value, (int, float)):
@@ -141,25 +191,52 @@ def validate_holdout_summary(payload: dict[str, object]) -> None:
 
 
 def validate_codon_usage_payload(payload: dict[str, object]) -> None:
-    required_root = {"schema_version", "genetic_table", "basis", "scope", "pseudocount", "profiles"}
+    required_root = {
+        "schema_version",
+        "genetic_table",
+        "basis",
+        "scope",
+        "pseudocount",
+        "profiles",
+    }
     missing_root = sorted(required_root - set(payload.keys()))
     if missing_root:
         raise ValueError(f"codon_usage missing required keys: {missing_root}")
 
-    if not isinstance(payload["schema_version"], int) or int(payload["schema_version"]) < 1:
+    schema_version = payload["schema_version"]
+    if not isinstance(schema_version, int) or schema_version < 1:
         raise ValueError("codon_usage.schema_version must be int >= 1")
-    if int(payload["genetic_table"]) != 11:
-        raise ValueError("codon_usage.genetic_table must be 11")
+    genetic_table = payload["genetic_table"]
+    if not isinstance(genetic_table, int):
+        raise ValueError("codon_usage.genetic_table must be int")
+    try:
+        aa_to_codons = _aa_to_codons_for_table(int(genetic_table))
+    except KeyError as exc:
+        raise ValueError(
+            f"codon_usage.genetic_table must reference a supported codon table id, got {genetic_table}"
+        ) from exc
     if str(payload["basis"]) not in {"cds", "six_frame_highconf"}:
         raise ValueError("codon_usage.basis must be one of: cds, six_frame_highconf")
-    if str(payload["scope"]) not in {"per_genome", "global"}:
+    scope = str(payload["scope"])
+    if scope not in {"per_genome", "global"}:
         raise ValueError("codon_usage.scope must be one of: per_genome, global")
-    if not _is_numeric(payload["pseudocount"]) or float(payload["pseudocount"]) < 0.0:
+    pseudocount = payload["pseudocount"]
+    if not _is_numeric(pseudocount) or float(pseudocount) < 0.0:
         raise ValueError("codon_usage.pseudocount must be numeric and >= 0")
 
     profiles = payload["profiles"]
     if not isinstance(profiles, dict) or not profiles:
         raise ValueError("codon_usage.profiles must be a non-empty dict")
+    profile_keys = {str(key) for key in profiles.keys()}
+    if scope == "global":
+        if profile_keys != {"__global__"}:
+            raise ValueError(
+                "codon_usage global scope requires exactly one profile key: '__global__'"
+            )
+    elif "__global__" in profile_keys:
+        raise ValueError(
+            "codon_usage per_genome scope must not include '__global__' profile key"
+        )
 
     for profile_id, profile_obj in profiles.items():
         if not isinstance(profile_id, str) or not profile_id.strip():
@@ -167,21 +244,37 @@ def validate_codon_usage_payload(payload: dict[str, object]) -> None:
         if not isinstance(profile_obj, dict):
             raise ValueError(f"codon_usage profile '{profile_id}' must be dict")
         if "total_codons" not in profile_obj or "aa" not in profile_obj:
-            raise ValueError(f"codon_usage profile '{profile_id}' missing keys: total_codons, aa")
-        if not isinstance(profile_obj["total_codons"], int) or int(profile_obj["total_codons"]) < 0:
-            raise ValueError(f"codon_usage profile '{profile_id}'.total_codons must be int >= 0")
+            raise ValueError(
+                f"codon_usage profile '{profile_id}' missing keys: total_codons, aa"
+            )
+        if (
+            not isinstance(profile_obj["total_codons"], int)
+            or int(profile_obj["total_codons"]) < 0
+        ):
+            raise ValueError(
+                f"codon_usage profile '{profile_id}'.total_codons must be int >= 0"
+            )
 
         aa_map = profile_obj["aa"]
         if not isinstance(aa_map, dict) or not aa_map:
-            raise ValueError(f"codon_usage profile '{profile_id}'.aa must be non-empty dict")
+            raise ValueError(
+                f"codon_usage profile '{profile_id}'.aa must be non-empty dict"
+            )
 
+        # While we infer the codons directly from the DNA sequence,
+        # we still validate that the codons
+        # encode valid amino acids
         for aa, codon_probs in aa_map.items():
             aa_key = str(aa)
-            expected_codons = AA_TO_CODONS.get(aa_key)
+            expected_codons = aa_to_codons.get(aa_key)
             if expected_codons is None:
-                raise ValueError(f"codon_usage profile '{profile_id}' has unsupported amino acid '{aa_key}'")
+                raise ValueError(
+                    f"codon_usage profile '{profile_id}' has unsupported amino acid '{aa_key}'"
+                )
             if not isinstance(codon_probs, dict):
-                raise ValueError(f"codon_usage profile '{profile_id}'.aa['{aa_key}'] must be dict")
+                raise ValueError(
+                    f"codon_usage profile '{profile_id}'.aa['{aa_key}'] must be dict"
+                )
 
             seen_codons = {str(codon) for codon in codon_probs.keys()}
             if seen_codons != expected_codons:
@@ -195,10 +288,12 @@ def validate_codon_usage_payload(payload: dict[str, object]) -> None:
             prob_sum = 0.0
             for codon in sorted(expected_codons):
                 value = codon_probs[codon]
+                # Codon not found in the genetic code table
                 if not _is_numeric(value):
                     raise ValueError(
                         f"codon_usage profile '{profile_id}'.aa['{aa_key}']['{codon}'] must be numeric"
                     )
+                # Codon usage prob is in expected range
                 prob = float(value)
                 if prob < 0.0 or prob > 1.0:
                     raise ValueError(
@@ -212,7 +307,15 @@ def validate_codon_usage_payload(payload: dict[str, object]) -> None:
 
 
 def validate_genotyping_report(payload: dict[str, object]) -> None:
-    required = {"run_id", "config_hash", "reference_id", "samples_n", "per_sample_summary", "totals", "warnings"}
+    required = {
+        "run_id",
+        "config_hash",
+        "reference_id",
+        "samples_n",
+        "per_sample_summary",
+        "totals",
+        "warnings",
+    }
     missing = sorted(required - set(payload.keys()))
     if missing:
         raise ValueError(f"genotyping_report missing required keys: {missing}")
@@ -227,7 +330,11 @@ def validate_genotyping_report(payload: dict[str, object]) -> None:
     totals = payload["totals"]
     if not isinstance(totals, dict):
         raise ValueError("genotyping_report.totals must be dict")
-    for key in ["variant_count_fixed", "variant_count_mixed", "variant_count_ambiguous"]:
+    for key in [
+        "variant_count_fixed",
+        "variant_count_mixed",
+        "variant_count_ambiguous",
+    ]:
         value = totals.get(key)
         if not isinstance(value, int) or int(value) < 0:
             raise ValueError(f"genotyping_report.totals.{key} must be int >= 0")

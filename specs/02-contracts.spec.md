@@ -47,11 +47,13 @@ status: "active"
 - `precursor_dataset.tsv`
 - `candidate_embeddings.pt` + `candidate_ids.txt`
 - `hmm_scores.tsv`, `rules_scores.tsv`, `esm_scores.tsv`
+- `esm_retrieval_top_hits.tsv` (when `scoring.esm_similarity_mode=orf_retrieval`)
 - `probe/stochastic_probe_scores.tsv` (optional probe domain)
 - `bench/holdout_cases.tsv` (optional evaluation_holdout domain)
-- `bench/*/holdout_topk.tsv` + `bench/*/holdout_summary.json` (optional evaluation_holdout methods)
+- `bench/*/holdout_topk.tsv` + `bench/*/holdout_top_hits.tsv` + `bench/*/holdout_summary.json` (optional evaluation_holdout methods)
 - `ranked_candidates.tsv`
 - `candidate_occurrences.tsv` (peptide mapping output)
+- `mapping_queries.tsv` (`query_id + peptide_seq`, optional when `peptide_mapping.source=query`)
 - `genomes/cds.tsv` (canonical CDS coordinate metadata from genome_ingest)
 - `genotyping/samples.normalized.tsv` (optional genotyping domain)
 - `genotyping/qc/mapping_qc.tsv` (optional genotyping domain)

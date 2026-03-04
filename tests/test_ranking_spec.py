@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from workflow.scripts.rank_candidates import rank_candidates
+from workflow.scripts.ranking.rank_candidates import rank_candidates
 
 
 def _run_rank(

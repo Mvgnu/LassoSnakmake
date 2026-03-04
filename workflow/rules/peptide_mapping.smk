@@ -18,4 +18,4 @@ rule map_peptides_to_orfs:
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/map_peptides_to_orfs.py"
+        "../scripts/mapping/map_peptides_to_orfs.py"

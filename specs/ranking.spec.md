@@ -4,10 +4,10 @@ description: "Join scoring tables to dataset and rank deterministically with con
 paths:
   current:
     - "workflow/rules/ranking.smk"
-    - "workflow/scripts/rank_candidates.py"
+    - "workflow/scripts/ranking/rank_candidates.py"
   target:
     - "workflow/rules/ranking.smk"
-    - "workflow/scripts/rank_candidates.py"
+    - "workflow/scripts/ranking/rank_candidates.py"
 exports:
   - "output/scoring/ranked_candidates.tsv"
 consumes:

@@ -130,6 +130,26 @@ def test_dag_resolves_with_weighted_conservation_and_codon_usage(tmp_path: Path)
     _run_dryrun(cfg_path)
 
 
+def test_dag_resolves_with_conservation_esm_candidate_source_without_ranking(
+    tmp_path: Path,
+) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["ranking"]["enabled"] = False
+    cfg["qc_validation"]["enabled"] = False
+    cfg["scoring"]["enabled"] = True
+    cfg["scoring"]["esm_enabled"] = True
+    cfg["embeddings"]["enabled"] = True
+    cfg["conservation"]["enabled"] = True
+    cfg["conservation"]["candidate_source"] = "esm_scores"
+    cfg["conservation"]["top_n"] = 10
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
 def test_dag_resolves_with_optional_genotyping_domain(tmp_path: Path) -> None:
     cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
     cfg["output_dir"] = str(tmp_path / "out")

@@ -25,4 +25,4 @@ rule rank_candidates:
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/rank_candidates.py"
+        "../scripts/ranking/rank_candidates.py"

@@ -33,7 +33,7 @@ def _extract_pep_accession(name: str) -> str:
     for part in text.split("|"):
         if part.startswith("pep="):
             return _normalize_accession(part.split("=", 1)[1])
-    match = re.search(r"[A-Z]{2,5}_[0-9]+(?:\.[0-9]+)?", text)
+    match = re.search(r"[A-Za-z][A-Za-z0-9]*_[0-9]+", text)
     if match:
         return _normalize_accession(match.group(0))
     return ""
@@ -67,6 +67,61 @@ def _case_id(
     return hashlib.blake2b(token.encode("utf-8"), digest_size=16).hexdigest()
 
 
+def _resolve_case_window(
+    *,
+    search_scope: str,
+    locus_start: int,
+    locus_end: int,
+    contig_len_nt: int,
+    window_nt: int,
+) -> tuple[int, int]:
+    if search_scope == "oracle_window":
+        window_start = max(0, int(locus_start) - int(window_nt))
+        window_end = min(int(contig_len_nt), int(locus_end) + int(window_nt))
+    elif search_scope == "genome_wide":
+        window_start = 0
+        window_end = int(contig_len_nt)
+    else:
+        raise ValueError(
+            "Unsupported evaluation_holdout.search_scope: "
+            f"{search_scope} (expected oracle_window|genome_wide)"
+        )
+
+    if window_end <= window_start:
+        raise ValueError(
+            f"Resolved invalid holdout window [{window_start}, {window_end})"
+        )
+    if window_start > int(locus_start) or window_end < int(locus_end):
+        raise ValueError(
+            "Resolved holdout window must cover the core locus interval"
+        )
+    return int(window_start), int(window_end)
+
+
+def _dataset_candidate_interval(row: pd.Series) -> tuple[int, int]:
+    nt_start_core = int(row["nt_start_core"])
+    nt_end_core = int(row["nt_end_core"])
+    nterm_extension_aa = int(row["nterm_extension_aa"])
+    cterm_extension_aa = int(row["cterm_extension_aa"])
+    strand = str(row["strand"])
+
+    if strand == "+":
+        locus_start = nt_start_core - nterm_extension_aa * 3
+        locus_end = nt_end_core + cterm_extension_aa * 3
+    elif strand == "-":
+        locus_start = nt_start_core - cterm_extension_aa * 3
+        locus_end = nt_end_core + nterm_extension_aa * 3
+    else:
+        raise ValueError(
+            f"Unsupported strand '{strand}' in dataset row while building holdout cases"
+        )
+    if locus_end <= locus_start:
+        raise ValueError(
+            f"Invalid dataset-derived candidate interval [{locus_start}, {locus_end})"
+        )
+    return int(locus_start), int(locus_end)
+
+
 def build_holdout_cases(
     *,
     validated_faa: Path | None = None,
@@ -78,11 +133,18 @@ def build_holdout_cases(
     limit_gbks: int,
     limit_loci: int,
     truth_source: str = "validated_faa",
+    search_scope: str = "oracle_window",
 ) -> None:
     truth_source_norm = str(truth_source).strip().lower()
     if truth_source_norm not in {"validated_faa", "dataset"}:
         raise ValueError(
             f"Unsupported evaluation_holdout.truth_source: {truth_source}"
+        )
+    search_scope_norm = str(search_scope).strip().lower()
+    if search_scope_norm not in {"oracle_window", "genome_wide"}:
+        raise ValueError(
+            "Unsupported evaluation_holdout.search_scope: "
+            f"{search_scope} (expected oracle_window|genome_wide)"
         )
 
     contigs = pd.read_csv(contigs_tsv, sep="\t")
@@ -119,14 +181,23 @@ def build_holdout_cases(
             genome_id = str(row.genome_id)
             contig_id = str(row.contig_id)
             if contig_id not in contig_len:
-                continue
+                raise ValueError(
+                    "Dataset holdout case references contig_id missing from contigs.tsv: "
+                    f"{contig_id}"
+                )
             record_id = contig_id
-            locus_start = int(row.nt_start_core)
-            locus_end = int(row.nt_end_core)
-            if locus_end <= locus_start:
-                continue
-            window_start = int(row.nt_start_window)
-            window_end = int(row.nt_end_window)
+            row_series = pd.Series(row._asdict())
+            locus_start, locus_end = _dataset_candidate_interval(row_series)
+
+            # Dataset truth source defines locus from peptide coordinates.
+            # Evaluation retrieval window is derived from bench scope/config.
+            window_start, window_end = _resolve_case_window(
+                search_scope=search_scope_norm,
+                locus_start=locus_start,
+                locus_end=locus_end,
+                contig_len_nt=int(contig_len[contig_id]),
+                window_nt=int(window_nt),
+            )
             rows.append(
                 {
                     "case_id": _case_id(
@@ -153,11 +224,19 @@ def build_holdout_cases(
             raise ValueError(
                 "evaluation_holdout.truth_source=validated_faa requires validated_faa input"
             )
+        invalid_headers: list[str] = []
         for record in SeqIO.parse(str(validated_faa), "fasta"):
             acc = _extract_pep_accession(str(record.description))
             if not acc:
-                continue
-            accession_to_truth.setdefault(acc, set()).add(str(record.seq).upper())
+                invalid_headers.append(str(record.description))
+            else:
+                accession_to_truth.setdefault(acc, set()).add(str(record.seq).upper())
+        if invalid_headers:
+            example = invalid_headers[0]
+            raise ValueError(
+                "Validated FASTA contains records without parseable peptidase accession "
+                f"(expected pep=... in header). Example header: {example}"
+            )
         if not accession_to_truth:
             raise ValueError(
                 "No peptidase accessions were parsed from validated FASTA headers"
@@ -179,72 +258,66 @@ def build_holdout_cases(
         for row in cds.itertuples(index=False):
             contig_id = str(row.contig_id)
             if contig_id not in contig_len:
-                continue
+                raise ValueError(
+                    "CDS holdout case references contig_id missing from contigs.tsv: "
+                    f"{contig_id}"
+                )
             acc = _normalize_accession(str(row.protein_id or ""))
-            if acc not in targets:
-                continue
-            genome_id = str(row.genome_id)
-            record_id = str(row.record_id)
-            locus_start = int(row.nt_start_cds)
-            locus_end = int(row.nt_end_cds)
-            if locus_end <= locus_start:
-                continue
-            window_start = max(0, locus_start - int(window_nt))
-            window_end = min(int(contig_len[contig_id]), locus_end + int(window_nt))
-            rows.append(
-                {
-                    "case_id": _case_id(
-                        accession=acc,
-                        genome_id=genome_id,
-                        contig_id=contig_id,
-                        record_id=record_id,
-                        locus_start=locus_start,
-                        locus_end=locus_end,
-                    ),
-                    "peptidase_accession": acc,
-                    "genome_id": genome_id,
-                    "contig_id": contig_id,
-                    "record_id": record_id,
-                    "locus_start": locus_start,
-                    "locus_end": locus_end,
-                    "window_start": int(window_start),
-                    "window_end": int(window_end),
-                    "truth_seqs_hash": _hash_truth_seqs(accession_to_truth[acc]),
-                }
-            )
+            if acc in targets:
+                genome_id = str(row.genome_id)
+                record_id = str(row.record_id)
+                locus_start = int(row.nt_start_cds)
+                locus_end = int(row.nt_end_cds)
+                window_start, window_end = _resolve_case_window(
+                    search_scope=search_scope_norm,
+                    locus_start=locus_start,
+                    locus_end=locus_end,
+                    contig_len_nt=int(contig_len[contig_id]),
+                    window_nt=int(window_nt),
+                )
+                rows.append(
+                    {
+                        "case_id": _case_id(
+                            accession=acc,
+                            genome_id=genome_id,
+                            contig_id=contig_id,
+                            record_id=record_id,
+                            locus_start=locus_start,
+                            locus_end=locus_end,
+                        ),
+                        "peptidase_accession": acc,
+                        "genome_id": genome_id,
+                        "contig_id": contig_id,
+                        "record_id": record_id,
+                        "locus_start": locus_start,
+                        "locus_end": locus_end,
+                        "window_start": int(window_start),
+                        "window_end": int(window_end),
+                        "truth_seqs_hash": _hash_truth_seqs(accession_to_truth[acc]),
+                    }
+                )
 
+    if not rows:
+        raise ValueError(
+            "Holdout case generation produced zero rows. Check truth source accessions "
+            "and ingest CDS coverage for the selected genome scope."
+        )
     df = pd.DataFrame(rows)
-    if df.empty:
-        df = pd.DataFrame(
-            columns=[
-                "case_id",
-                "peptidase_accession",
-                "genome_id",
-                "contig_id",
-                "record_id",
-                "locus_start",
-                "locus_end",
-                "window_start",
-                "window_end",
-                "truth_seqs_hash",
-            ]
-        )
-    else:
-        df = df.drop_duplicates(subset=["case_id"]).sort_values(
-            [
-                "peptidase_accession",
-                "genome_id",
-                "contig_id",
-                "locus_start",
-                "locus_end",
-                "record_id",
-                "case_id",
-            ],
-            kind="mergesort",
-        )
-        if int(limit_loci) > 0:
-            df = df.head(int(limit_loci))
-        df = df.sort_values(["case_id"], kind="mergesort")
+    df = df.drop_duplicates(subset=["case_id"]).sort_values(
+        [
+            "peptidase_accession",
+            "genome_id",
+            "contig_id",
+            "locus_start",
+            "locus_end",
+            "record_id",
+            "case_id",
+        ],
+        kind="mergesort",
+    )
+    if int(limit_loci) > 0:
+        df = df.head(int(limit_loci))
+    df = df.sort_values(["case_id"], kind="mergesort")
 
     validate_holdout_cases_tsv(df)
     out_tsv.parent.mkdir(parents=True, exist_ok=True)
@@ -271,4 +344,5 @@ if "snakemake" in globals():
         limit_gbks=int(snakemake.params.limit_gbks),
         limit_loci=int(snakemake.params.limit_loci),
         truth_source=source,
+        search_scope=str(snakemake.params.search_scope),
     )

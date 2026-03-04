@@ -1,5 +1,29 @@
 """Embeddings contract validators."""
 
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class LongEmbeddingConfig:
+    model_name: str
+    layer: int
+    device: str
+    max_residues: int = 1022
+    chunk_overhang: int = 0
+    fixed_batch_size: int = 100
+
+    def __post_init__(self) -> None:
+        if int(self.max_residues) < 1:
+            raise ValueError("embeddings.max_residues must be >= 1")
+        if int(self.fixed_batch_size) < 1:
+            raise ValueError("fixed_batch_size must be >= 1")
+        if int(self.chunk_overhang) < 0:
+            raise ValueError("embeddings.chunk_overhang must be >= 0")
+        if int(self.chunk_overhang) >= int(self.max_residues):
+            raise ValueError(
+                "embeddings.chunk_overhang must be < embeddings.max_residues"
+            )
+
 
 def validate_embeddings_alignment(candidate_ids: list[str], tensor_rows: int) -> None:
     if int(tensor_rows) != len(candidate_ids):

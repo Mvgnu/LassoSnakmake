@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from workflow.scripts.stochastic_probe_decoys import run_probe
+from workflow.scripts.evaluation.stochastic_probe_decoys import run_probe
 
 
 def _write_orfs(path: Path) -> None:

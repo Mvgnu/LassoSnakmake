@@ -5,7 +5,7 @@ import hashlib
 from typing import Iterable
 
 
-def _digest(parts: Iterable[str], digest_size: int = 16) -> str:
+def _digest(parts: Iterable[object], digest_size: int = 16) -> str:
     payload = "|".join(str(part) for part in parts)
     return hashlib.blake2b(payload.encode("utf-8"), digest_size=digest_size).hexdigest()
 

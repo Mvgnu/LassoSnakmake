@@ -11,7 +11,12 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from workflow.contracts.tsv import validate_genotyping_variant_effects_tsv, validate_genotyping_variants_tsv
+from workflow.contracts.tsv import (
+    validate_cds_features_tsv,
+    validate_genotyping_variant_effects_tsv,
+    validate_genotyping_variants_tsv,
+)
+from workflow.scripts.utils.translation import DEFAULT_GENETIC_TABLE
 from workflow.scripts.genotyping.common import write_tsv
 
 
@@ -19,31 +24,61 @@ def _complement_base(base: str) -> str:
     return str(Seq(base).complement())
 
 
-def _translate_codon(codon: str) -> str:
+def _translate_codon(codon: str, genetic_table: int) -> str:
     if len(codon) != 3:
         return ""
-    return str(Seq(codon).translate(table=11, to_stop=False))
+    return str(Seq(codon).translate(table=int(genetic_table), to_stop=False))
 
 
-def _load_cds_features(reference_gbk: Path) -> dict[str, list[dict[str, object]]]:
+def _text_or_empty(value: object) -> str:
+    if value is None or pd.isna(value):
+        return ""
+    return str(value)
+
+
+def _build_contig_aliases(contig_ids: set[str]) -> dict[str, set[str]]:
+    aliases: dict[str, set[str]] = {}
+    for contig_id in sorted(contig_ids):
+        aliases.setdefault(contig_id, set()).add(contig_id)
+        if "::" in contig_id:
+            aliases.setdefault(contig_id.split("::", 1)[1], set()).add(contig_id)
+    return aliases
+
+
+def _load_cds_features(
+    cds_tsv: Path,
+    contigs_fna: Path,
+) -> dict[str, list[dict[str, object]]]:
+    cds = pd.read_csv(cds_tsv, sep="\t")
+    if cds.empty:
+        return {}
+    validate_cds_features_tsv(cds)
+    contigs = {str(record.id): str(record.seq).upper() for record in SeqIO.parse(str(contigs_fna), "fasta")}
+    aliases = _build_contig_aliases(set(contigs.keys()))
+
     features_by_contig: dict[str, list[dict[str, object]]] = {}
-    for record in SeqIO.parse(str(reference_gbk), "genbank"):
-        contig_id = str(record.id)
-        seq = str(record.seq).upper()
-        for feature in record.features:
-            if feature.type != "CDS" or feature.location is None:
-                continue
-            start = int(feature.location.start)
-            end = int(feature.location.end)
-            strand = "+" if int(feature.location.strand or 1) == 1 else "-"
-            gene_id = (
-                feature.qualifiers.get("locus_tag", [None])[0]
-                or feature.qualifiers.get("gene", [None])[0]
-                or feature.qualifiers.get("protein_id", [None])[0]
+    for row in cds.itertuples(index=False):
+        full_contig_id = str(row.contig_id)
+        contig_seq = contigs.get(full_contig_id)
+        if contig_seq is None:
+            raise ValueError(
+                f"CDS contig_id '{full_contig_id}' is missing from contigs FASTA"
             )
-            positions = list(range(start, end)) if strand == "+" else list(range(end - 1, start - 1, -1))
-            cds_seq = str(feature.extract(record.seq)).upper()
-            features_by_contig.setdefault(contig_id, []).append(
+        start = int(row.nt_start_cds)
+        end = int(row.nt_end_cds)
+        strand = str(row.strand)
+        positions = list(range(start, end)) if strand == "+" else list(range(end - 1, start - 1, -1))
+        cds_seq = contig_seq[start:end]
+        if strand == "-":
+            cds_seq = str(Seq(cds_seq).reverse_complement())
+        gene_id = (
+            _text_or_empty(row.locus_tag)
+            or _text_or_empty(row.gene)
+            or _text_or_empty(row.protein_id)
+        )
+
+        for alias in sorted(aliases.get(full_contig_id, {full_contig_id})):
+            features_by_contig.setdefault(alias, []).append(
                 {
                     "start": start,
                     "end": end,
@@ -51,7 +86,6 @@ def _load_cds_features(reference_gbk: Path) -> dict[str, list[dict[str, object]]
                     "gene_id": gene_id,
                     "positions": positions,
                     "cds_seq": cds_seq,
-                    "genome_seq": seq,
                 }
             )
     for contig_id in list(features_by_contig.keys()):
@@ -64,14 +98,20 @@ def _load_cds_features(reference_gbk: Path) -> dict[str, list[dict[str, object]]
 
 def build_variant_effects(
     variants_tsv: Path,
-    reference_gbk: Path | None,
+    cds_tsv: Path | None,
+    contigs_fna: Path | None,
     out_effects_tsv: Path,
     effect_scope: str,
+    genetic_table: int = DEFAULT_GENETIC_TABLE,
 ) -> None:
     variants = pd.read_csv(variants_tsv, sep="\t")
     if not variants.empty:
         validate_genotyping_variants_tsv(variants)
-    cds_by_contig = _load_cds_features(reference_gbk) if reference_gbk and reference_gbk.exists() else {}
+    cds_by_contig = (
+        _load_cds_features(cds_tsv=cds_tsv, contigs_fna=contigs_fna)
+        if cds_tsv and cds_tsv.exists() and contigs_fna and contigs_fna.exists()
+        else {}
+    )
 
     rows: list[dict[str, object]] = []
     for row in variants.itertuples(index=False):
@@ -123,8 +163,8 @@ def build_variant_effects(
                     alt_codon = (
                         ref_codon[:frame] + alt_base + ref_codon[frame + 1 :]
                     )
-                    aa_ref = _translate_codon(ref_codon)
-                    aa_alt = _translate_codon(alt_codon)
+                    aa_ref = _translate_codon(ref_codon, int(genetic_table))
+                    aa_alt = _translate_codon(alt_codon, int(genetic_table))
                     if aa_ref == aa_alt:
                         effect_kind = "synonymous"
                     elif aa_alt == "*":
@@ -201,11 +241,11 @@ if "snakemake" in globals():
     if snakemake.log:
         sys.stderr = sys.stdout = open(snakemake.log[0], "w", encoding="utf-8")
 
-    raw_gbk = str(snakemake.input.reference_gbk or "").strip()
-    reference_gbk = Path(raw_gbk) if raw_gbk else None
     build_variant_effects(
         variants_tsv=Path(snakemake.input.variants_tsv),
-        reference_gbk=reference_gbk,
+        cds_tsv=Path(snakemake.input.cds_tsv),
+        contigs_fna=Path(snakemake.input.contigs_fna),
         out_effects_tsv=Path(snakemake.output.effects_tsv),
         effect_scope=str(snakemake.params.scope),
+        genetic_table=int(snakemake.params.genetic_table),
     )

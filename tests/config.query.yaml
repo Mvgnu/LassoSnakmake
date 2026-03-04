@@ -19,8 +19,6 @@ dataset:
   enabled: false
   lab_csv: "tests/fixtures/lab_core.csv"
   min_core_aa: 2
-  window_up_nt: 12
-  window_down_nt: 12
 
 peptide_mapping:
   enabled: true
@@ -43,8 +41,6 @@ ranking:
 
 codon_usage:
   enabled: false
-  six_frame_highconf_min_aa: 90
-  six_frame_highconf_max_aa: 600
 
 conservation:
   enabled: false

@@ -9,7 +9,9 @@ import pytest
 from workflow.scripts.genotyping.coverage_anomalies import build_anomaly_masks
 from workflow.scripts.genotyping.emit_consensus_contigs import _iupac_code_for_bases, build_consensus_contigs
 from workflow.scripts.genotyping.filter_variants import filter_and_summarize_variants
-from workflow.scripts.qc_validate import qc_validate
+from workflow.scripts.genotyping.normalize_samples import normalize_samples
+from workflow.scripts.genotyping.variant_to_proteome import build_variant_effects
+from workflow.scripts.qc.qc_validate import qc_validate
 
 
 def _write_tsv(df: pd.DataFrame, path: Path) -> None:
@@ -17,17 +19,28 @@ def _write_tsv(df: pd.DataFrame, path: Path) -> None:
     df.to_csv(path, sep="\t", index=False)
 
 
-def test_filter_variants_classifies_call_states_and_report_counts(tmp_path: Path) -> None:
-    manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(
+def _write_manifest(path: Path) -> None:
+    path.write_text(
         json.dumps(
             {
                 "run_id": "run_1",
+                "timestamp_utc": "2026-03-01T00:00:00+00:00",
+                "git_commit": None,
                 "config_sha256": "a" * 64,
+                "config_normalized_path": "output/provenance/config.normalized.yaml",
+                "config_normalized": {"genotyping": {"enabled": True}},
+                "enabled_domains": {"genotyping": True},
+                "input_checksums": {"input/genotyping/reference.fna": "b" * 64},
+                "software_versions": {"python": "3.14.2", "snakemake": "9.13.4"},
             }
         ),
         encoding="utf-8",
     )
+
+
+def test_filter_variants_classifies_call_states_and_report_counts(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    _write_manifest(manifest_path)
 
     raw_variants_path = tmp_path / "raw_variants.tsv"
     mapping_qc_path = tmp_path / "mapping_qc.tsv"
@@ -166,7 +179,7 @@ def test_filter_variants_classifies_call_states_and_report_counts(tmp_path: Path
 
 def test_filter_variants_marks_non_pass_raw_filter_as_filtered(tmp_path: Path) -> None:
     manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps({"run_id": "run_1", "config_sha256": "a" * 64}), encoding="utf-8")
+    _write_manifest(manifest_path)
 
     raw_variants_path = tmp_path / "raw_variants.tsv"
     mapping_qc_path = tmp_path / "mapping_qc.tsv"
@@ -265,7 +278,7 @@ def test_filter_variants_marks_non_pass_raw_filter_as_filtered(tmp_path: Path) -
 
 def test_filter_variants_boundary_semantics_for_fixed_and_split(tmp_path: Path) -> None:
     manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps({"run_id": "run_1", "config_sha256": "a" * 64}), encoding="utf-8")
+    _write_manifest(manifest_path)
 
     raw_variants_path = tmp_path / "raw_variants.tsv"
     mapping_qc_path = tmp_path / "mapping_qc.tsv"
@@ -378,7 +391,7 @@ def test_filter_variants_boundary_semantics_for_fixed_and_split(tmp_path: Path) 
 
 def test_filter_variants_marks_overlapping_pass_variants_as_conflict_filtered(tmp_path: Path) -> None:
     manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps({"run_id": "run_1", "config_sha256": "a" * 64}), encoding="utf-8")
+    _write_manifest(manifest_path)
 
     raw_variants_path = tmp_path / "raw_variants.tsv"
     mapping_qc_path = tmp_path / "mapping_qc.tsv"
@@ -491,7 +504,7 @@ def test_filter_variants_marks_overlapping_pass_variants_as_conflict_filtered(tm
 
 def test_filter_variants_keeps_multi_alt_snp_site_as_mixed_with_tag(tmp_path: Path) -> None:
     manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps({"run_id": "run_1", "config_sha256": "a" * 64}), encoding="utf-8")
+    _write_manifest(manifest_path)
 
     raw_variants_path = tmp_path / "raw_variants.tsv"
     mapping_qc_path = tmp_path / "mapping_qc.tsv"
@@ -603,6 +616,185 @@ def test_filter_variants_keeps_multi_alt_snp_site_as_mixed_with_tag(tmp_path: Pa
     assert set(variants["call_state"].astype(str).tolist()) == {"mixed"}
     assert all("multi_alt_site" in str(note) for note in variants["notes"].astype(str).tolist())
     assert not any("overlap_conflict" in str(note) for note in variants["notes"].astype(str).tolist())
+
+
+def test_filter_variants_rejects_malformed_sample_bed_line(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    _write_manifest(manifest_path)
+
+    raw_variants_path = tmp_path / "raw_variants.tsv"
+    mapping_qc_path = tmp_path / "mapping_qc.tsv"
+    coverage_summary_path = tmp_path / "coverage_summary.tsv"
+    repeat_bed_path = tmp_path / "repeat_regions.bed"
+    callable_bed_path = tmp_path / "callable_regions.bed"
+    variants_out_path = tmp_path / "variants.tsv"
+    outliers_out_path = tmp_path / "outliers.tsv"
+    report_out_path = tmp_path / "genotyping_report.json"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 40,
+                    "ad_ref": 1,
+                    "ad_alt": 39,
+                    "af": 0.95,
+                    "filter_raw": "PASS",
+                }
+            ]
+        ),
+        raw_variants_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "total_reads": 100,
+                    "mapped_reads": 95,
+                    "mapping_rate": 0.95,
+                    "properly_paired_rate": 0.9,
+                    "duplicate_rate": 0.0,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                    "toolchain": "bwa+samtools",
+                    "reference_id": "refhash",
+                }
+            ]
+        ),
+        mapping_qc_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "contig_len_nt": 20,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                }
+            ]
+        ),
+        coverage_summary_path,
+    )
+    repeat_bed_path.write_text("s1\tctg1\t0\n", encoding="utf-8")
+    callable_bed_path.write_text("s1\tctg1\t0\t20\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="expected at least 4 tab-separated fields"):
+        filter_and_summarize_variants(
+            manifest_json=manifest_path,
+            raw_variants_tsv=raw_variants_path,
+            mapping_qc_tsv=mapping_qc_path,
+            coverage_summary_tsv=coverage_summary_path,
+            repeat_regions_bed=repeat_bed_path,
+            callable_regions_bed=callable_bed_path,
+            out_variants_tsv=variants_out_path,
+            out_outliers_tsv=outliers_out_path,
+            out_report_json=report_out_path,
+            min_variant_qual=20.0,
+            min_variant_depth=10,
+            fixed_af_min=0.6,
+            mixed_af_min=0.4,
+            mixed_af_max=0.6,
+            low_mapping_rate_threshold=0.8,
+            high_unmapped_rate_threshold=0.2,
+            large_gap_threshold=0.1,
+            mixed_variant_fraction_warn=0.1,
+        )
+
+
+def test_normalize_samples_rejects_empty_required_values(tmp_path: Path) -> None:
+    samples_tsv = tmp_path / "samples.tsv"
+    out_tsv = tmp_path / "samples.normalized.tsv"
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {"sample_id": "s1", "fastq_r1": "", "fastq_r2": "r2.fastq.gz"},
+            ]
+        ),
+        samples_tsv,
+    )
+    with pytest.raises(ValueError, match="must be non-empty"):
+        normalize_samples(samples_tsv=samples_tsv, out_tsv=out_tsv)
+
+
+def test_variant_to_proteome_rejects_cds_contig_missing_from_fasta(tmp_path: Path) -> None:
+    variants_tsv = tmp_path / "variants.tsv"
+    cds_tsv = tmp_path / "cds.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_effects_tsv = tmp_path / "effects.tsv"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "v1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 8,
+                    "ad_alt": 12,
+                    "af": 0.6,
+                    "call_state": "fixed_alt",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                }
+            ]
+        ),
+        variants_tsv,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "cds_id": "cds1",
+                    "genome_id": "g1",
+                    "contig_id": "missing_contig",
+                    "record_id": "ctg1",
+                    "strand": "+",
+                    "frame": 0,
+                    "nt_start_cds": 0,
+                    "nt_end_cds": 3,
+                    "start_codon_triplet": "ATG",
+                    "stop_codon_triplet": "TAA",
+                    "protein_id": "p1",
+                    "locus_tag": "l1",
+                    "gene": "g1",
+                    "source_path": "x.gbk",
+                }
+            ]
+        ),
+        cds_tsv,
+    )
+    contigs_fna.write_text(">ctg1\nATGAAATTT\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="missing from contigs FASTA"):
+        build_variant_effects(
+            variants_tsv=variants_tsv,
+            cds_tsv=cds_tsv,
+            contigs_fna=contigs_fna,
+            out_effects_tsv=out_effects_tsv,
+            effect_scope="cds",
+        )
 
 
 def test_coverage_anomalies_builds_repeat_and_callable_intervals(tmp_path: Path) -> None:
@@ -835,7 +1027,7 @@ def test_qc_validation_rejects_out_of_bounds_genotyping_variant(tmp_path: Path) 
             genotyping_report_json=str(genotyping_report_path),
         ),
         output=SimpleNamespace(report=str(report_path)),
-        params={"top_n": 25},
+        params={"top_n": 25, "conservation_candidate_source": "ranking"},
         log=[],
     )
     qc_validate(snakemake)

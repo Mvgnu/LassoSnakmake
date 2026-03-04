@@ -4,12 +4,12 @@ description: "Optional stochastic probe benchmark (positives vs sampled ORF deco
 paths:
   current:
     - "workflow/rules/probe_validation.smk"
-    - "workflow/scripts/stochastic_probe_decoys.py"
-    - "workflow/scripts/esm_long_embedder.py"
+    - "workflow/scripts/evaluation/stochastic_probe_decoys.py"
+    - "workflow/scripts/embeddings/esm_long_embedder.py"
   target:
     - "workflow/rules/probe_validation.smk"
-    - "workflow/scripts/stochastic_probe_decoys.py"
-    - "workflow/scripts/esm_long_embedder.py"
+    - "workflow/scripts/evaluation/stochastic_probe_decoys.py"
+    - "workflow/scripts/embeddings/esm_long_embedder.py"
 exports:
   - "output/probe/stochastic_probe_scores.tsv"
   - "output/probe/stochastic_probe_summary.json"

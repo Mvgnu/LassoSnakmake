@@ -122,16 +122,22 @@ def call_variants(
                 str(sample_vcf),
             ]
         )
-        for raw in (query.stdout or "").splitlines():
+        for line_no, raw in enumerate(query.stdout.splitlines(), start=1):
             parts = raw.strip().split("\t")
             if len(parts) < 8:
-                continue
+                raise ValueError(
+                    f"bcftools query output malformed at line {line_no} for sample '{sample_id}'"
+                )
             contig_id = str(parts[0])
             pos0 = int(parts[1]) - 1
             ref = str(parts[2]).upper()
             alt = str(parts[3]).upper()
             qual = None if parts[4] in {"", ".", "nan"} else float(parts[4])
-            filt = str(parts[5] or "pass")
+            filt = str(parts[5]).strip()
+            if not filt:
+                raise ValueError(
+                    f"bcftools query output has empty FILTER field at line {line_no} for sample '{sample_id}'"
+                )
             dp = None if parts[6] in {"", "."} else int(parts[6])
             ad_ref = ad_alt = None
             if parts[7] not in {"", "."}:

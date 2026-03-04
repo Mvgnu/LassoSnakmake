@@ -38,7 +38,8 @@ consumes:
   - "pipeline_core.output/provenance/run_manifest.json"
   - "input/genotyping/samples.tsv"
   - "input/genotyping/reference.fna"
-  - "input/genotyping/reference.gbk (optional)"
+  - "genome_ingest.output/genomes/contigs.fna (for optional effects projection)"
+  - "genome_ingest.output/genomes/cds.tsv (for optional effects projection)"
 verification:
   - "snakemake -n output/genotyping/summary/genotyping_report.json"
 status: "active"
@@ -66,6 +67,7 @@ status: "active"
 ## Script Responsibilities (Authoritative Split)
 - `normalize_samples.py`:
   - sample manifest normalization/validation only (`sample_id`, `fastq_r1`, `fastq_r2`), deterministic ordering.
+  - no silent sample row dropping; empty required fields are validation errors.
 - `qc_reads.py`:
   - raw read quality/filtering only (`fastp`), emits filtered FASTQs + read QC.
 - `map_reads.py`:
@@ -86,6 +88,7 @@ status: "active"
     - must not reclassify variant quality/call states.
 - `variant_to_proteome.py`:
   - downstream consequence projection from final `variants.tsv`; no variant recategorization.
+  - consumes canonical ingest CDS/contig contracts instead of reparsing GBK.
 
 ## Activation
 - Enabled only when `genotyping.enabled=true`.
@@ -104,6 +107,8 @@ status: "active"
     - otherwise `ambiguous`
 - No silent diagnosis for unmapped contamination/insertion scenarios:
   - evidence metrics + outlier records are mandatory.
+- BED mask parsing is strict:
+  - malformed `repeat_regions.bed` / `callable_regions.bed` rows are errors, not skipped lines.
 - Repeat-likeness is coverage-anomaly based and exported as mask BED.
 - Variant normalization is explicit before export:
   - split multiallelics, left-align/normalize indels.

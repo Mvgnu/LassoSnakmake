@@ -127,13 +127,23 @@ def test_esm_scores_cover_all_candidates(tmp_path: Path) -> None:
     ref_pt = tmp_path / "ref.pt"
     ref_ids = tmp_path / "ref_ids.txt"
     out_tsv = tmp_path / "esm.tsv"
+    out_hits = tmp_path / "esm_hits.tsv"
 
     torch.save(torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=torch.float32), query_pt)
     query_ids.write_text("c2\nc1\n", encoding="utf-8")
     torch.save(torch.tensor([[1.0, 0.0]], dtype=torch.float32), ref_pt)
     ref_ids.write_text("refA|locus=L1\n", encoding="utf-8")
 
-    score_esm(query_pt, query_ids, ref_pt, ref_ids, out_tsv, top_n=1)
+    score_esm(
+        query_pt=query_pt,
+        query_ids=query_ids,
+        out_tsv=out_tsv,
+        out_hits_tsv=out_hits,
+        top_n=1,
+        reference_mode="external",
+        reference_pt=ref_pt,
+        reference_ids=ref_ids,
+    )
     esm = pd.read_csv(out_tsv, sep="\t")
 
     assert esm["candidate_id"].tolist() == ["c1", "c2"]
@@ -149,6 +159,7 @@ def test_esm_top_n_grouped_scoring_uses_locus_groups(tmp_path: Path) -> None:
     ref_pt = tmp_path / "ref.pt"
     ref_ids = tmp_path / "ref_ids.txt"
     out_tsv = tmp_path / "esm.tsv"
+    out_hits = tmp_path / "esm_hits.tsv"
 
     # One candidate matches ref1/ref2 strongly (same locus) and ref3 weakly (different locus).
     torch.save(torch.tensor([[1.0, 0.0]], dtype=torch.float32), query_pt)
@@ -166,7 +177,16 @@ def test_esm_top_n_grouped_scoring_uses_locus_groups(tmp_path: Path) -> None:
     )
     ref_ids.write_text("r1|locus=L1\nr2|locus=L1\nr3|locus=L2\n", encoding="utf-8")
 
-    score_esm(query_pt, query_ids, ref_pt, ref_ids, out_tsv, top_n=2)
+    score_esm(
+        query_pt=query_pt,
+        query_ids=query_ids,
+        out_tsv=out_tsv,
+        out_hits_tsv=out_hits,
+        top_n=2,
+        reference_mode="external",
+        reference_pt=ref_pt,
+        reference_ids=ref_ids,
+    )
     esm = pd.read_csv(out_tsv, sep="\t")
 
     row = esm.iloc[0]
@@ -174,6 +194,172 @@ def test_esm_top_n_grouped_scoring_uses_locus_groups(tmp_path: Path) -> None:
     assert float(row["esm_similarity_score"]) > 0.99
     # top-2 grouped: mean(best L1, best L2) = mean(1.0, 0.0)
     assert abs(float(row["esm_top_n_mean_similarity"]) - 0.5) < 1e-6
+
+
+def test_esm_scoring_raises_when_reference_artifacts_are_missing(tmp_path: Path) -> None:
+    query_pt = tmp_path / "query.pt"
+    query_ids = tmp_path / "query_ids.txt"
+    out_tsv = tmp_path / "esm.tsv"
+    out_hits = tmp_path / "esm_hits.tsv"
+
+    torch.save(torch.tensor([[1.0, 0.0]], dtype=torch.float32), query_pt)
+    query_ids.write_text("c1\n", encoding="utf-8")
+
+    with pytest.raises(FileNotFoundError):
+        score_esm(
+            query_pt=query_pt,
+            query_ids=query_ids,
+            out_tsv=out_tsv,
+            out_hits_tsv=out_hits,
+            top_n=1,
+            reference_mode="external",
+            reference_pt=tmp_path / "missing_ref.pt",
+            reference_ids=tmp_path / "missing_ref_ids.txt",
+        )
+
+
+def test_esm_scores_dataset_reference_excludes_self(tmp_path: Path) -> None:
+    dataset_tsv = tmp_path / "dataset.tsv"
+    query_pt = tmp_path / "query.pt"
+    query_ids = tmp_path / "query_ids.txt"
+    out_tsv = tmp_path / "esm.tsv"
+    out_hits = tmp_path / "esm_hits.tsv"
+
+    _write_dataset(dataset_tsv)
+    torch.save(
+        torch.tensor(
+            [
+                [1.0, 0.0],  # c1
+                [0.0, 1.0],  # c2
+            ],
+            dtype=torch.float32,
+        ),
+        query_pt,
+    )
+    query_ids.write_text("c1\nc2\n", encoding="utf-8")
+
+    score_esm(
+        query_pt=query_pt,
+        query_ids=query_ids,
+        out_tsv=out_tsv,
+        out_hits_tsv=out_hits,
+        top_n=1,
+        reference_mode="dataset_reference",
+        dataset_tsv=dataset_tsv,
+    )
+    esm = pd.read_csv(out_tsv, sep="\t").sort_values("candidate_id", kind="mergesort")
+    assert esm["candidate_id"].tolist() == ["c1", "c2"]
+    # Self-match excluded, so each row matches the other candidate.
+    assert esm["esm_best_match_id"].tolist() == ["c2", "c1"]
+    assert (esm["esm_similarity_score"].astype(float) < 1.0).all()
+
+
+def test_esm_orf_retrieval_emits_top_hits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    dataset_tsv = tmp_path / "dataset.tsv"
+    query_pt = tmp_path / "query.pt"
+    query_ids = tmp_path / "query_ids.txt"
+    orfs_tsv = tmp_path / "orfs.tsv"
+    out_tsv = tmp_path / "esm.tsv"
+    out_hits = tmp_path / "esm_hits.tsv"
+
+    _write_dataset(dataset_tsv)
+    torch.save(
+        torch.tensor(
+            [
+                [1.0, 0.0],  # c1
+                [0.0, 1.0],  # c2
+            ],
+            dtype=torch.float32,
+        ),
+        query_pt,
+    )
+    query_ids.write_text("c1\nc2\n", encoding="utf-8")
+    pd.DataFrame(
+        [
+            {
+                "orf_id": "o1",
+                "peptide_hash": "h1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_orf": 0,
+                "nt_end_orf": 9,
+                "aa_len": 3,
+                "start_codon_triplet": "ATG",
+                "has_start_codon": True,
+                "stop_codon_present": True,
+                "source": "six_frame",
+                "peptide_seq": "AAA",
+            },
+            {
+                "orf_id": "o2",
+                "peptide_hash": "h2",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_orf": 9,
+                "nt_end_orf": 18,
+                "aa_len": 3,
+                "start_codon_triplet": "ATG",
+                "has_start_codon": True,
+                "stop_codon_present": True,
+                "source": "six_frame",
+                "peptide_seq": "BBB",
+            },
+            {
+                "orf_id": "o3",
+                "peptide_hash": "h3",
+                "genome_id": "g2",
+                "contig_id": "g2::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_orf": 0,
+                "nt_end_orf": 9,
+                "aa_len": 3,
+                "start_codon_triplet": "ATG",
+                "has_start_codon": True,
+                "stop_codon_present": True,
+                "source": "six_frame",
+                "peptide_seq": "CCC",
+            },
+        ]
+    ).to_csv(orfs_tsv, sep="\t", index=False)
+
+    class _FakeEmbedder:
+        def __init__(self, _cfg: object) -> None:
+            pass
+
+        def embed_batch(self, sequences: list[str]) -> object:
+            mapping = {
+                "AAA": torch.tensor([1.0, 0.0], dtype=torch.float32),
+                "BBB": torch.tensor([0.0, 1.0], dtype=torch.float32),
+                "CCC": torch.tensor([0.5, 0.5], dtype=torch.float32),
+            }
+            return torch.stack([mapping[str(seq)] for seq in sequences], dim=0)
+
+    monkeypatch.setattr("workflow.scripts.scoring.score_esm.ESM2LongEmbedder", _FakeEmbedder)
+
+    score_esm(
+        query_pt=query_pt,
+        query_ids=query_ids,
+        out_tsv=out_tsv,
+        out_hits_tsv=out_hits,
+        top_n=2,
+        similarity_mode="orf_retrieval",
+        dataset_tsv=dataset_tsv,
+        orfs_tsv=orfs_tsv,
+        retrieval_scope="same_genome",
+        retrieval_top_k=2,
+    )
+
+    esm = pd.read_csv(out_tsv, sep="\t").sort_values("candidate_id", kind="mergesort")
+    hits = pd.read_csv(out_hits, sep="\t")
+
+    assert esm["candidate_id"].tolist() == ["c1", "c2"]
+    assert esm["esm_best_match_id"].tolist() == ["o1", "o2"]
+    assert hits["candidate_id"].astype(str).tolist() == ["c1", "c1", "c2", "c2"]
 
 
 def test_build_hmm_profile_from_dataset_uses_dataset_candidates(
@@ -240,3 +426,75 @@ def test_build_hmm_profile_from_fasta_uses_source_faa(
     raw_text = raw_faa.read_text(encoding="utf-8")
     assert raw_text.index(">x1") < raw_text.index(">x2")
     assert out_hmm.exists()
+
+
+def test_build_hmm_profile_rejects_empty_peptide_sequence(tmp_path: Path) -> None:
+    dataset_tsv = tmp_path / "dataset.tsv"
+    out_hmm = tmp_path / "profile.hmm"
+    pd.DataFrame(
+        [
+            {
+                "candidate_id": "c1",
+                "peptide_seq": "",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a1",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 0,
+                "nt_end_window": 18,
+                "source_locus_id": "o1",
+            }
+        ]
+    ).to_csv(dataset_tsv, sep="\t", index=False)
+
+    with pytest.raises(
+        ValueError, match="peptide_seq must be non-empty in precursor dataset"
+    ):
+        build_hmm_profile(
+            mode="build_from_dataset",
+            out_hmm=out_hmm,
+            dataset_tsv=dataset_tsv,
+            hmmbuild_bin="hmmbuild",
+            mafft_bin="mafft",
+        )
+
+
+def test_score_hmm_rejects_empty_peptide_sequence(tmp_path: Path) -> None:
+    dataset_tsv = tmp_path / "dataset.tsv"
+    hmm_profile = tmp_path / "classifier.hmm"
+    out_tsv = tmp_path / "hmm_scores.tsv"
+    pd.DataFrame(
+        [
+            {
+                "candidate_id": "c1",
+                "peptide_seq": "",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a1",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 0,
+                "nt_end_window": 18,
+                "source_locus_id": "o1",
+            }
+        ]
+    ).to_csv(dataset_tsv, sep="\t", index=False)
+    hmm_profile.write_text("HMMER3/f", encoding="utf-8")
+
+    with pytest.raises(
+        ValueError, match="peptide_seq must be non-empty in precursor dataset"
+    ):
+        score_hmm(dataset_tsv, out_tsv, hmm_profile, evalue_cutoff=1e-2)

@@ -99,7 +99,7 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
         "genome_ingest": ["orf_harvesting", "dataset", "peptide_mapping", "conservation", "evaluation_holdout", "codon_usage"],
         "orf_harvesting": ["dataset", "peptide_mapping", "probe_validation", "evaluation_holdout"],
         "dataset": ["ranking", "embeddings", "scoring", "qc_validation"],
-        "ranking": ["conservation", "reporting", "qc_validation"],
+        "ranking": ["reporting", "qc_validation"],
     }
 
     for prerequisite, dependents in required_if_enabled.items():
@@ -128,6 +128,35 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
             if not _enabled(config, "codon_usage", default=False):
                 raise ValueError(
                     "Invalid config: 'conservation.shuffle_mode=weighted_synonymous_replacement' requires 'codon_usage.enabled=true'"
+                )
+        if _enabled(config, "conservation", default=False):
+            candidate_source = str(
+                conservation_cfg.get("candidate_source", "ranking")
+            ).strip()
+            if candidate_source == "ranking":
+                if not _enabled(config, "ranking", default=False):
+                    raise ValueError(
+                        "Invalid config: 'conservation.candidate_source=ranking' requires 'ranking.enabled=true'"
+                    )
+            elif candidate_source == "esm_scores":
+                scoring_cfg = config.get("scoring", {})
+                scoring_enabled = (
+                    isinstance(scoring_cfg, dict)
+                    and bool(scoring_cfg.get("enabled", True))
+                )
+                esm_enabled = (
+                    isinstance(scoring_cfg, dict)
+                    and bool(scoring_cfg.get("esm_enabled", False))
+                )
+                if not scoring_enabled or not esm_enabled:
+                    raise ValueError(
+                        "Invalid config: 'conservation.candidate_source=esm_scores' requires "
+                        "'scoring.enabled=true' and 'scoring.esm_enabled=true'"
+                    )
+            else:
+                raise ValueError(
+                    "Invalid config: unsupported 'conservation.candidate_source' value "
+                    f"'{candidate_source}'"
                 )
 
     peptide_cfg = config.get("peptide_mapping", {})
@@ -179,6 +208,47 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
             raise ValueError(
                 "Invalid config: 'scoring.esm_enabled=true' requires 'embeddings.enabled=true'"
             )
+        if scoring_enabled and bool(scoring_cfg.get("esm_enabled", False)):
+            esm_similarity_mode = str(
+                scoring_cfg.get("esm_similarity_mode", "candidate_reference")
+            ).strip()
+            if esm_similarity_mode == "orf_retrieval":
+                if not _enabled(config, "orf_harvesting", default=False):
+                    raise ValueError(
+                        "Invalid config: 'scoring.esm_similarity_mode=orf_retrieval' "
+                        "requires 'orf_harvesting.enabled=true'"
+                    )
+            elif esm_similarity_mode != "candidate_reference":
+                raise ValueError(
+                    "Invalid config: unsupported 'scoring.esm_similarity_mode' value "
+                    f"'{esm_similarity_mode}'"
+                )
+
+            esm_mode = str(
+                scoring_cfg.get("esm_reference_mode", "dataset_reference")
+            ).strip()
+            if esm_similarity_mode == "candidate_reference":
+                if esm_mode == "dataset_reference":
+                    if not _enabled(config, "dataset", default=False):
+                        raise ValueError(
+                            "Invalid config: 'scoring.esm_reference_mode=dataset_reference' requires 'dataset.enabled=true'"
+                        )
+                elif esm_mode == "external":
+                    ref_pt = scoring_cfg.get("esm_reference_pt")
+                    ref_ids = scoring_cfg.get("esm_reference_ids")
+                    if ref_pt is None or str(ref_pt).strip() == "":
+                        raise ValueError(
+                            "Invalid config: 'scoring.esm_reference_mode=external' requires non-empty 'scoring.esm_reference_pt'"
+                        )
+                    if ref_ids is None or str(ref_ids).strip() == "":
+                        raise ValueError(
+                            "Invalid config: 'scoring.esm_reference_mode=external' requires non-empty 'scoring.esm_reference_ids'"
+                        )
+                else:
+                    raise ValueError(
+                        "Invalid config: unsupported 'scoring.esm_reference_mode' value "
+                        f"'{esm_mode}'"
+                    )
 
     probe_cfg = config.get("probe_validation", {})
     if isinstance(probe_cfg, dict) and bool(probe_cfg.get("enabled", False)):
@@ -212,6 +282,12 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
     eval_cfg = config.get("evaluation_holdout", {})
     if isinstance(eval_cfg, dict) and bool(eval_cfg.get("enabled", False)):
         truth_source = str(eval_cfg.get("truth_source", "validated_faa"))
+        search_scope = str(eval_cfg.get("search_scope", "oracle_window"))
+        top_k_candidates = int(eval_cfg.get("top_k_candidates", 10))
+        if top_k_candidates < 1:
+            raise ValueError(
+                "Invalid config: 'evaluation_holdout.top_k_candidates' must be >= 1"
+            )
         if truth_source == "validated_faa":
             validated_faa = eval_cfg.get("validated_faa")
             if validated_faa is None or str(validated_faa).strip() == "":
@@ -231,12 +307,6 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
 
     codon_cfg = config.get("codon_usage", {})
     if isinstance(codon_cfg, dict):
-        min_aa = int(codon_cfg.get("six_frame_highconf_min_aa", 0))
-        max_aa = int(codon_cfg.get("six_frame_highconf_max_aa", 0))
-        if min_aa > max_aa:
-            raise ValueError(
-                "Invalid config: 'codon_usage.six_frame_highconf_min_aa' must be <= 'codon_usage.six_frame_highconf_max_aa'"
-            )
         if _enabled(config, "codon_usage", default=False):
             basis = str(conservation_cfg.get("codon_usage_basis", "cds")) if isinstance(conservation_cfg, dict) else "cds"
             if basis == "six_frame_highconf" and not _enabled(config, "orf_harvesting", default=False):

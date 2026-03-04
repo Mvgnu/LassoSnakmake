@@ -3,9 +3,14 @@ from pathlib import Path
 import json
 
 import pandas as pd
+import pytest
 from Bio.Seq import Seq
 
-from workflow.scripts.check_conservation import _synonymous_shuffle, _synonymous_shuffle_mode, run_conservation
+from workflow.contracts.codons import codon_maps_for_table
+from workflow.scripts.conservation.check_conservation import (
+    _synonymous_shuffle_mode,
+    run_conservation,
+)
 
 
 def _write_fasta(path: Path, entries: list[tuple[str, str]]) -> None:
@@ -16,7 +21,14 @@ def _write_fasta(path: Path, entries: list[tuple[str, str]]) -> None:
 
 def test_synonymous_shuffle_preserves_translation() -> None:
     dna = "ATGGCTGAA"  # M A E
-    shuffled = _synonymous_shuffle(dna, __import__("random").Random(7))
+    codon_to_aa, aa_to_codons = codon_maps_for_table(11)
+    shuffled = _synonymous_shuffle_mode(
+        dna=dna,
+        rng=__import__("random").Random(7),
+        mode="within_aa_permutation",
+        codon_to_aa=codon_to_aa,
+        aa_to_codons=aa_to_codons,
+    )
     assert len(shuffled) == len(dna)
     assert str(Seq(dna).translate(table=11)) == str(Seq(shuffled).translate(table=11))
 
@@ -24,7 +36,14 @@ def test_synonymous_shuffle_preserves_translation() -> None:
 def test_within_aa_permutation_preserves_start_and_codon_multiset() -> None:
     rng = __import__("random").Random(3)
     dna = "GTGCTGCTTTTAAG"  # GTG + CTG/CTT/TAA + trailing G remainder
-    shuffled = _synonymous_shuffle_mode(dna, rng, mode="within_aa_permutation")
+    codon_to_aa, aa_to_codons = codon_maps_for_table(11)
+    shuffled = _synonymous_shuffle_mode(
+        dna,
+        rng,
+        mode="within_aa_permutation",
+        codon_to_aa=codon_to_aa,
+        aa_to_codons=aa_to_codons,
+    )
 
     assert shuffled[:3] == "GTG"
     assert len(shuffled) == len(dna)
@@ -32,6 +51,47 @@ def test_within_aa_permutation_preserves_start_and_codon_multiset() -> None:
     shuffled_codons = [shuffled[i : i + 3] for i in range(3, 12, 3)]
     assert sorted(original_codons) == sorted(shuffled_codons)
     assert shuffled[12:] == "AG"
+
+
+def test_within_aa_permutation_rejects_unknown_codon_outside_start() -> None:
+    codon_to_aa, aa_to_codons = codon_maps_for_table(11)
+    with pytest.raises(ValueError, match="not present in provided codon map"):
+        _synonymous_shuffle_mode(
+            dna="ATGNNNGAA",
+            rng=__import__("random").Random(1),
+            mode="within_aa_permutation",
+            codon_to_aa=codon_to_aa,
+            aa_to_codons=aa_to_codons,
+        )
+
+
+def test_weighted_synonymous_replacement_rejects_missing_aa_probabilities() -> None:
+    codon_to_aa, aa_to_codons = codon_maps_for_table(11)
+    with pytest.raises(KeyError):
+        _synonymous_shuffle_mode(
+            dna="ATGGCTGAA",
+            rng=__import__("random").Random(1),
+            mode="weighted_synonymous_replacement",
+            codon_to_aa=codon_to_aa,
+            aa_to_codons=aa_to_codons,
+            codon_probabilities={
+                "M": {"ATG": 1.0},
+                "E": {"GAA": 1.0, "GAG": 0.0},
+                # Missing 'A' probabilities intentionally.
+            },
+        )
+
+
+def test_synonymous_shuffle_rejects_subcodon_inputs() -> None:
+    codon_to_aa, aa_to_codons = codon_maps_for_table(11)
+    with pytest.raises(ValueError, match="at least one full codon"):
+        _synonymous_shuffle_mode(
+            dna="AT",
+            rng=__import__("random").Random(1),
+            mode="within_aa_permutation",
+            codon_to_aa=codon_to_aa,
+            aa_to_codons=aa_to_codons,
+        )
 
 
 def test_conservation_deterministic_with_seed(tmp_path: Path) -> None:
@@ -100,7 +160,10 @@ def test_conservation_deterministic_with_seed(tmp_path: Path) -> None:
 
     assert df1.equals(df2)
     assert int(df1.iloc[0]["null_N"]) == 20
-    assert df1.iloc[0]["notes"] == "synonymous_codon_shuffle_table11:within_aa_permutation"
+    assert (
+        df1.iloc[0]["notes"]
+        == "synonymous_codon_shuffle_table11:within_aa_permutation:candidate_source=ranking"
+    )
 
 
 def test_conservation_rejects_unknown_contig_id(tmp_path: Path) -> None:
@@ -138,7 +201,7 @@ def test_conservation_rejects_unknown_contig_id(tmp_path: Path) -> None:
 
     import pytest
 
-    with pytest.raises(ValueError):
+    with pytest.raises(KeyError):
         run_conservation(ranked_path, occurrences_path, contigs_fna, out_tsv, shuffle_iterations=5, top_n=5, seed=42)
 
 
@@ -350,3 +413,81 @@ def test_weighted_conservation_requires_codon_usage_artifact(tmp_path: Path) -> 
             codon_usage_json=None,
             codon_usage_scope="per_genome",
         )
+
+
+def test_conservation_can_select_candidates_from_esm_scores(tmp_path: Path) -> None:
+    ranked_path = tmp_path / "ranked.tsv"
+    esm_scores_path = tmp_path / "esm_scores.tsv"
+    occurrences_path = tmp_path / "occurrences.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "cons.tsv"
+
+    pd.DataFrame(
+        [
+            {"candidate_id": "c1", "candidate_rank": 1, "composite_score": 0.99},
+            {"candidate_id": "c2", "candidate_rank": 2, "composite_score": 0.98},
+        ]
+    ).to_csv(ranked_path, sep="\t", index=False)
+    pd.DataFrame(
+        [
+            {"candidate_id": "c1", "esm_similarity_score": 0.1},
+            {"candidate_id": "c2", "esm_similarity_score": 0.9},
+        ]
+    ).to_csv(esm_scores_path, sep="\t", index=False)
+    pd.DataFrame(
+        [
+            {
+                "candidate_id": "c1",
+                "peptide_seq": "MAE",
+                "peptide_hash": "h1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nt_start_orf": 0,
+                "nt_end_orf": 9,
+                "orf_type": "full",
+                "has_start_codon": True,
+                "start_codon_triplet": "ATG",
+                "start_codon_nt_pos": 0,
+                "orf_id": "o1",
+            },
+            {
+                "candidate_id": "c2",
+                "peptide_seq": "MAE",
+                "peptide_hash": "h2",
+                "genome_id": "g2",
+                "contig_id": "g2::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nt_start_orf": 0,
+                "nt_end_orf": 9,
+                "orf_type": "full",
+                "has_start_codon": True,
+                "start_codon_triplet": "ATG",
+                "start_codon_nt_pos": 0,
+                "orf_id": "o2",
+            },
+        ]
+    ).to_csv(occurrences_path, sep="\t", index=False)
+    _write_fasta(contigs_fna, [("g1::c1", "ATGGCTGAA"), ("g2::c1", "ATGGCTGAA")])
+
+    run_conservation(
+        ranked_path,
+        occurrences_path,
+        contigs_fna,
+        out_tsv,
+        shuffle_iterations=5,
+        top_n=1,
+        seed=42,
+        candidate_source="esm_scores",
+        esm_scores_tsv=esm_scores_path,
+    )
+
+    out = pd.read_csv(out_tsv, sep="\t")
+    assert out["candidate_id"].tolist() == ["c2"]
+    assert "candidate_source=esm_scores" in str(out.iloc[0]["notes"])

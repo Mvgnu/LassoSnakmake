@@ -19,12 +19,14 @@ exports:
   - "output/scoring/hmm_scores.tsv"
   - "output/scoring/rules_scores.tsv"
   - "output/scoring/esm_scores.tsv"
+  - "output/scoring/esm_retrieval_top_hits.tsv"
 consumes:
   - "dataset TSV/FASTA"
   - "embeddings outputs (if enabled)"
+  - "orf_harvesting.output/orfs/orfs.tsv (when scoring.esm_similarity_mode=orf_retrieval)"
   - "input/classifier.hmm (provided mode)"
   - "config.scoring.hmm_build_faa (build_from_fasta mode)"
-  - "input/holdout.pt + holdout_ids.txt"
+  - "input/holdout.pt + holdout_ids.txt (only when scoring.esm_reference_mode=external)"
   - "optional rules profile: scoring.rules_profile_path (JSON/YAML)"
 verification:
   - "snakemake -n output/scoring/rules_scores.tsv"
@@ -52,6 +54,15 @@ status: "active"
   - `esm_similarity_score` (best single cosine hit)
   - `esm_best_match_id`
   - `esm_top_n_mean_similarity` (grouped by `locus=` when present in reference IDs)
+  - score matrix batching is explicit via `scoring.esm_score_batch_size` (no hidden script fallback)
+  - `scoring.esm_similarity_mode=candidate_reference`:
+    - `scoring.esm_reference_mode=dataset_reference`: reference bank is in-DAG from dataset/embeddings, self-match excluded
+    - `scoring.esm_reference_mode=external`: hard-fail when reference artifacts are missing; zero-score fallback is forbidden
+  - `scoring.esm_similarity_mode=orf_retrieval`:
+    - reference bank is ORF universe from `output/orfs/orfs.tsv`
+    - retrieval scope is explicit via `scoring.esm_retrieval_scope in {same_genome, all_orfs}`
+    - per-candidate Top-K retrieval rows are emitted in `esm_retrieval_top_hits.tsv`
+    - `esm_scores.tsv` is derived from retrieval hits (`best` and `top_n` mean)
 - Scripts must never reorder candidates nondeterministically:
   - output sorted by candidate_id
 - Gating:

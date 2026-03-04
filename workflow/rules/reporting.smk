@@ -18,4 +18,4 @@ rule generate_report_bundle:
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/generate_report.py"
+        "../scripts/reporting/generate_report.py"

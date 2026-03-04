@@ -3,7 +3,11 @@ import pandas as pd
 import pytest
 
 from workflow.contracts.coords import validate_interval, validate_strand_frame
-from workflow.contracts.embeddings import validate_embeddings_alignment, validate_embeddings_meta
+from workflow.contracts.embeddings import (
+    LongEmbeddingConfig,
+    validate_embeddings_alignment,
+    validate_embeddings_meta,
+)
 from workflow.contracts.ids import candidate_id, orf_id, peptide_hash
 from workflow.contracts.json_contracts import (
     validate_codon_usage_payload,
@@ -13,9 +17,12 @@ from workflow.contracts.json_contracts import (
     validate_run_manifest,
 )
 from workflow.contracts.tsv import (
+    validate_cds_features_tsv,
     validate_conservation_frameaware_tsv,
     validate_conservation_metrics_tsv,
+    validate_esm_retrieval_hits_tsv,
     validate_esm_scores_tsv,
+    validate_genome_ingest_status_tsv,
     validate_genotyping_coverage_summary_tsv,
     validate_genotyping_mapping_qc_tsv,
     validate_genotyping_outliers_tsv,
@@ -24,7 +31,9 @@ from workflow.contracts.tsv import (
     validate_genotyping_variants_tsv,
     validate_hmm_scores_tsv,
     validate_holdout_cases_tsv,
+    validate_holdout_top_hits_tsv,
     validate_holdout_topk_tsv,
+    validate_mapping_queries_tsv,
     validate_occurrences_tsv,
     validate_orfs_tsv,
     validate_probe_scores_tsv,
@@ -58,6 +67,32 @@ def test_coordinate_rules_reject_invalid() -> None:
 
 
 def test_validate_orf_dataset_occurrence_contracts() -> None:
+    cds = pd.DataFrame(
+        [
+            {
+                "cds_id": "cds1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "record_id": "c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_cds": 0,
+                "nt_end_cds": 12,
+                "start_codon_triplet": "ATG",
+                "stop_codon_triplet": "TAA",
+                "protein_id": "WP_000001.1",
+                "locus_tag": "LT1",
+                "gene": "pepA",
+                "source_path": "tests/fixtures/gbk/mini1.gbk",
+            }
+        ]
+    )
+    validate_cds_features_tsv(cds)
+    cds_iupac = cds.copy()
+    cds_iupac.loc[0, "start_codon_triplet"] = "ATN"
+    cds_iupac.loc[0, "stop_codon_triplet"] = "TRA"
+    validate_cds_features_tsv(cds_iupac)
+
     orfs = pd.DataFrame(
         [
             {
@@ -156,6 +191,42 @@ def test_occurrences_reject_invalid_orf_type() -> None:
         validate_occurrences_tsv(bad)
 
 
+def test_mapping_queries_require_non_empty_values() -> None:
+    valid = pd.DataFrame([{"query_id": "q1", "peptide_seq": "MKT"}])
+    validate_mapping_queries_tsv(valid)
+
+    invalid = pd.DataFrame([{"query_id": "q1", "peptide_seq": ""}])
+    with pytest.raises(ValueError):
+        validate_mapping_queries_tsv(invalid)
+
+
+def test_precursor_dataset_rejects_empty_peptide_seq() -> None:
+    dataset = pd.DataFrame(
+        [
+            {
+                "candidate_id": "c1",
+                "peptide_seq": "",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a1",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 0,
+                "nt_end_window": 15,
+                "source_locus_id": "o1",
+            }
+        ]
+    )
+    with pytest.raises(ValueError):
+        validate_precursor_dataset_tsv(dataset)
+
+
 def test_validate_score_contracts() -> None:
     hmm = pd.DataFrame(
         [{"candidate_id": "c1", "hmm_hit": True, "hmm_evalue": 1e-5, "hmm_bitscore": 7.0}]
@@ -169,6 +240,21 @@ def test_validate_score_contracts() -> None:
 
     esm = pd.DataFrame([{"candidate_id": "c1", "esm_similarity_score": 0.5}])
     validate_esm_scores_tsv(esm)
+
+    hits = pd.DataFrame(
+        [
+            {
+                "candidate_id": "c1",
+                "candidate_genome_id": "g1",
+                "hit_rank": 1,
+                "hit_orf_id": "o1",
+                "hit_genome_id": "g1",
+                "hit_similarity_score": 0.9,
+                "hit_peptide_seq": "MKT",
+            }
+        ]
+    )
+    validate_esm_retrieval_hits_tsv(hits)
 
 
 def test_validate_qc_report_contract() -> None:
@@ -234,6 +320,78 @@ def test_validate_embeddings_contracts() -> None:
         "embedding_dim": 20,
     }
     validate_embeddings_meta(meta)
+
+
+def test_validate_genome_ingest_status_contract() -> None:
+    valid = pd.DataFrame(
+        [
+            {
+                "genome_id": "g1",
+                "source_path": "input/g1.gbk",
+                "status": "ok",
+                "contigs_n": 2,
+                "cds_n": 4,
+                "skipped_cds_n": 1,
+                "error_message": "",
+            },
+            {
+                "genome_id": "g2",
+                "source_path": "input/g2.gbk",
+                "status": "failed",
+                "contigs_n": 0,
+                "cds_n": 0,
+                "skipped_cds_n": 0,
+                "error_message": "ValueError: malformed file",
+            },
+        ]
+    )
+    validate_genome_ingest_status_tsv(valid)
+
+    invalid = valid.copy()
+    invalid.loc[1, "error_message"] = ""
+    with pytest.raises(ValueError):
+        validate_genome_ingest_status_tsv(invalid)
+
+
+def test_long_embedding_config_contract_validation() -> None:
+    _ = LongEmbeddingConfig(
+        model_name="facebook/esm2_t6_8M_UR50D",
+        layer=-1,
+        device="cpu",
+        max_residues=1022,
+        chunk_overhang=0,
+        fixed_batch_size=100,
+    )
+
+    with pytest.raises(ValueError, match="max_residues"):
+        _ = LongEmbeddingConfig(
+            model_name="facebook/esm2_t6_8M_UR50D",
+            layer=-1,
+            device="cpu",
+            max_residues=0,
+            chunk_overhang=0,
+            fixed_batch_size=100,
+        )
+
+    with pytest.raises(ValueError, match="fixed_batch_size"):
+        _ = LongEmbeddingConfig(
+            model_name="facebook/esm2_t6_8M_UR50D",
+            layer=-1,
+            device="cpu",
+            max_residues=64,
+            chunk_overhang=0,
+            fixed_batch_size=0,
+        )
+
+    with pytest.raises(ValueError, match="chunk_overhang"):
+        _ = LongEmbeddingConfig(
+            model_name="facebook/esm2_t6_8M_UR50D",
+            layer=-1,
+            device="cpu",
+            max_residues=64,
+            chunk_overhang=64,
+            fixed_batch_size=100,
+        )
 
 
 def test_ranked_candidates_require_contiguous_ranks() -> None:
@@ -367,6 +525,39 @@ def test_holdout_cases_and_topk_contracts() -> None:
     with pytest.raises(ValueError):
         validate_holdout_topk_tsv(topk_bad)
 
+    top_hits = pd.DataFrame(
+        [
+            {
+                "case_id": "case_1",
+                "method": "identity_loo",
+                "peptidase_accession": "WP_1",
+                "hit_rank": 1,
+                "candidate_orf_id": "orf_1",
+                "candidate_peptide_seq": "MKT",
+                "candidate_score": 1.0,
+                "is_holdout": 1,
+            },
+            {
+                "case_id": "case_1",
+                "method": "identity_loo",
+                "peptidase_accession": "WP_1",
+                "hit_rank": 2,
+                "candidate_orf_id": "orf_2",
+                "candidate_peptide_seq": "MRT",
+                "candidate_score": 0.8,
+                "is_holdout": 0,
+            },
+        ]
+    ).sort_values(
+        ["case_id", "method", "hit_rank", "candidate_orf_id"], kind="mergesort"
+    )
+    validate_holdout_top_hits_tsv(top_hits)
+
+    top_hits_bad = top_hits.copy()
+    top_hits_bad.loc[0, "is_holdout"] = 2
+    with pytest.raises(ValueError):
+        validate_holdout_top_hits_tsv(top_hits_bad)
+
 
 def test_holdout_summary_contract() -> None:
     payload = {
@@ -374,6 +565,7 @@ def test_holdout_summary_contract() -> None:
         "run_id": "run_1",
         "config_hash": "a" * 64,
         "cluster_hits": False,
+        "search_scope": "oracle_window",
         "cases_evaluated": 4,
         "ranking_topk": {
             "top1": 0.25,
@@ -388,6 +580,11 @@ def test_holdout_summary_contract() -> None:
     payload_bad["ranking_topk"] = {"top1": 2.0}
     with pytest.raises(ValueError):
         validate_holdout_summary(payload_bad)
+
+    payload_bad_scope = dict(payload)
+    payload_bad_scope["search_scope"] = "invalid_scope"
+    with pytest.raises(ValueError):
+        validate_holdout_summary(payload_bad_scope)
 
 
 def test_codon_usage_payload_contract() -> None:
@@ -427,6 +624,48 @@ def test_codon_usage_payload_contract() -> None:
     }
     with pytest.raises(ValueError):
         validate_codon_usage_payload(payload_bad)
+
+
+def test_codon_usage_payload_scope_profile_key_contract() -> None:
+    base = {
+        "schema_version": 1,
+        "genetic_table": 11,
+        "basis": "cds",
+        "pseudocount": 1.0,
+    }
+    global_bad = {
+        **base,
+        "scope": "global",
+        "profiles": {
+            "mini1": {
+                "total_codons": 10,
+                "aa": {
+                    "M": {"ATG": 1.0},
+                    "W": {"TGG": 1.0},
+                    "*": {"TAA": 1 / 3, "TAG": 1 / 3, "TGA": 1 / 3},
+                },
+            }
+        },
+    }
+    with pytest.raises(ValueError):
+        validate_codon_usage_payload(global_bad)
+
+    per_genome_bad = {
+        **base,
+        "scope": "per_genome",
+        "profiles": {
+            "__global__": {
+                "total_codons": 10,
+                "aa": {
+                    "M": {"ATG": 1.0},
+                    "W": {"TGG": 1.0},
+                    "*": {"TAA": 1 / 3, "TAG": 1 / 3, "TGA": 1 / 3},
+                },
+            }
+        },
+    }
+    with pytest.raises(ValueError):
+        validate_codon_usage_payload(per_genome_bad)
 
 
 def test_genotyping_contracts() -> None:

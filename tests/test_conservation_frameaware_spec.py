@@ -5,7 +5,8 @@ import json
 import pandas as pd
 import pytest
 
-from workflow.scripts.check_conservation_frameaware import (
+from workflow.contracts.codons import codon_maps_for_table
+from workflow.scripts.conservation.check_conservation_frameaware import (
     _shuffled_core_dna_for_null,
     _translate_frameaware,
     run_conservation_frameaware,
@@ -108,18 +109,18 @@ def test_frameaware_conservation_deterministic(tmp_path: Path) -> None:
     notes = str(df1.iloc[0]["notes"])
     assert "frameaware_translation_table11:within_aa_permutation" in notes
     assert "frame_offset_0based" in notes
-    assert "stop_policy=strict_no_stop" in notes
-    assert "null_basis=core_frame0" in notes
+    assert "stop_handling=trim_terminal_stop" in notes
+    assert "null_basis=frame_agnostic_other_frames" in notes
+    assert "other_frame_selection=cycle" in notes
     assert 0.0 <= float(df1.iloc[0]["p_survival"]) <= 1.0
     assert 0.0 <= float(df1.iloc[0]["p_identity"]) <= 1.0
 
 
-def test_frameaware_stop_policy_allows_terminal_stop_when_configured(tmp_path: Path) -> None:
+def test_frameaware_terminal_stop_is_trimmed(tmp_path: Path) -> None:
     ranked_path = tmp_path / "ranked.tsv"
     occurrences_path = tmp_path / "occurrences.tsv"
     contigs_fna = tmp_path / "contigs.fna"
-    strict_out = tmp_path / "strict.tsv"
-    terminal_out = tmp_path / "terminal.tsv"
+    out_path = tmp_path / "frameaware.tsv"
 
     pd.DataFrame(
         [{"candidate_id": "c1", "candidate_rank": 1, "composite_score": 1.0}]
@@ -153,41 +154,32 @@ def test_frameaware_stop_policy_allows_terminal_stop_when_configured(tmp_path: P
         ranked_path,
         occurrences_path,
         contigs_fna,
-        strict_out,
+        out_path,
         shuffle_iterations=5,
         top_n=10,
         seed=42,
         shuffle_mode="within_aa_permutation",
-        stop_policy="strict_no_stop",
-    )
-    run_conservation_frameaware(
-        ranked_path,
-        occurrences_path,
-        contigs_fna,
-        terminal_out,
-        shuffle_iterations=5,
-        top_n=10,
-        seed=42,
-        shuffle_mode="within_aa_permutation",
-        stop_policy="allow_terminal_stop",
     )
 
-    strict_df = pd.read_csv(strict_out, sep="\t")
-    terminal_df = pd.read_csv(terminal_out, sep="\t")
-    assert float(strict_df.iloc[0]["observed_survival"]) == 0.0
-    assert float(terminal_df.iloc[0]["observed_survival"]) == 1.0
+    df = pd.read_csv(out_path, sep="\t")
+    assert float(df.iloc[0]["observed_survival"]) == 1.0
 
 
 def test_translated_frame_synonymous_null_basis_preserves_translated_frame_peptide() -> None:
     dna = "AGCTGAAGTT"
     frame = 1
     original = _translate_frameaware(dna, frame)
+    codon_to_aa, aa_to_codons = codon_maps_for_table(11)
     shuffled = _shuffled_core_dna_for_null(
         core_dna=dna,
         frame=frame,
         rng=random.Random(7),
+        iteration=0,
         shuffle_mode="synonymous_replacement",
         null_basis="translated_frame_synonymous",
+        other_frame_selection="cycle",
+        codon_to_aa=codon_to_aa,
+        aa_to_codons=aa_to_codons,
     )
     assert shuffled[:frame] == dna[:frame]
     assert _translate_frameaware(shuffled, frame) == original
@@ -212,7 +204,6 @@ def test_frameaware_null_basis_is_reflected_in_notes(tmp_path: Path) -> None:
         top_n=10,
         seed=42,
         shuffle_mode="synonymous_replacement",
-        stop_policy="strict_no_stop",
         null_basis="translated_frame_synonymous",
     )
 
@@ -221,14 +212,50 @@ def test_frameaware_null_basis_is_reflected_in_notes(tmp_path: Path) -> None:
 
 
 def test_translated_frame_null_basis_rejects_invalid_value() -> None:
+    codon_to_aa, aa_to_codons = codon_maps_for_table(11)
     with pytest.raises(ValueError):
         _shuffled_core_dna_for_null(
             core_dna="ATGGCTGAA",
             frame=0,
             rng=random.Random(1),
+            iteration=0,
             shuffle_mode="within_aa_permutation",
             null_basis="bad_basis",
+            other_frame_selection="cycle",
+            codon_to_aa=codon_to_aa,
+            aa_to_codons=aa_to_codons,
         )
+
+
+def test_frame_agnostic_other_frames_cycle_alternates_target_frame() -> None:
+    codon_to_aa, aa_to_codons = codon_maps_for_table(11)
+    dna = "AGCTGAAGTT"
+
+    shuffled_0 = _shuffled_core_dna_for_null(
+        core_dna=dna,
+        frame=0,
+        rng=random.Random(3),
+        iteration=0,
+        shuffle_mode="synonymous_replacement",
+        null_basis="frame_agnostic_other_frames",
+        other_frame_selection="cycle",
+        codon_to_aa=codon_to_aa,
+        aa_to_codons=aa_to_codons,
+    )
+    shuffled_1 = _shuffled_core_dna_for_null(
+        core_dna=dna,
+        frame=0,
+        rng=random.Random(3),
+        iteration=1,
+        shuffle_mode="synonymous_replacement",
+        null_basis="frame_agnostic_other_frames",
+        other_frame_selection="cycle",
+        codon_to_aa=codon_to_aa,
+        aa_to_codons=aa_to_codons,
+    )
+    # cycle mode for frame=0 alternates g=1 then g=2 by iteration index.
+    assert shuffled_0[:1] == dna[:1]
+    assert shuffled_1[:2] == dna[:2]
 
 
 def test_frameaware_weighted_mode_uses_codon_usage_profiles(tmp_path: Path) -> None:
@@ -253,7 +280,27 @@ def test_frameaware_weighted_mode_uses_codon_usage_profiles(tmp_path: Path) -> N
                 "aa": {
                     "A": {"GCA": 0.0, "GCC": 0.0, "GCG": 0.0, "GCT": 1.0},
                     "E": {"GAA": 1.0, "GAG": 0.0},
+                    "G": {"GGA": 0.0, "GGC": 1.0, "GGG": 0.0, "GGT": 0.0},
+                    "L": {
+                        "CTA": 0.0,
+                        "CTC": 0.0,
+                        "CTG": 1.0,
+                        "CTT": 0.0,
+                        "TTA": 0.0,
+                        "TTG": 0.0,
+                    },
                     "M": {"ATG": 1.0},
+                    "P": {"CCA": 0.0, "CCC": 0.0, "CCG": 1.0, "CCT": 0.0},
+                    "R": {
+                        "AGA": 0.0,
+                        "AGG": 0.0,
+                        "CGA": 1.0,
+                        "CGC": 0.0,
+                        "CGG": 0.0,
+                        "CGT": 0.0,
+                    },
+                    "W": {"TGG": 1.0},
+                    "*": {"TAA": 0.0, "TAG": 0.0, "TGA": 1.0},
                 },
             },
             "g2": {
@@ -261,7 +308,27 @@ def test_frameaware_weighted_mode_uses_codon_usage_profiles(tmp_path: Path) -> N
                 "aa": {
                     "A": {"GCA": 0.0, "GCC": 1.0, "GCG": 0.0, "GCT": 0.0},
                     "E": {"GAA": 1.0, "GAG": 0.0},
+                    "G": {"GGA": 0.0, "GGC": 1.0, "GGG": 0.0, "GGT": 0.0},
+                    "L": {
+                        "CTA": 0.0,
+                        "CTC": 0.0,
+                        "CTG": 1.0,
+                        "CTT": 0.0,
+                        "TTA": 0.0,
+                        "TTG": 0.0,
+                    },
                     "M": {"ATG": 1.0},
+                    "P": {"CCA": 0.0, "CCC": 0.0, "CCG": 1.0, "CCT": 0.0},
+                    "R": {
+                        "AGA": 0.0,
+                        "AGG": 0.0,
+                        "CGA": 1.0,
+                        "CGC": 0.0,
+                        "CGG": 0.0,
+                        "CGT": 0.0,
+                    },
+                    "W": {"TGG": 1.0},
+                    "*": {"TAA": 0.0, "TAG": 0.0, "TGA": 1.0},
                 },
             },
         },
@@ -279,12 +346,92 @@ def test_frameaware_weighted_mode_uses_codon_usage_profiles(tmp_path: Path) -> N
         shuffle_mode="weighted_synonymous_replacement",
         codon_usage_json=codon_usage_json,
         codon_usage_scope="per_genome",
-        stop_policy="strict_no_stop",
-        null_basis="core_frame0",
+        null_basis="frame_agnostic_other_frames",
+        other_frame_selection="cycle",
     )
 
     frameaware = pd.read_csv(out_path, sep="\t")
     notes = str(frameaware.iloc[0]["notes"])
     assert "weighted_synonymous_replacement" in notes
+    assert "null_basis=frame_agnostic_other_frames" in notes
+    assert "other_frame_selection=cycle" in notes
     assert "scope=per_genome" in notes
     assert "basis=cds" in notes
+
+
+def test_frameaware_can_select_candidates_from_esm_scores(tmp_path: Path) -> None:
+    ranked_path = tmp_path / "ranked.tsv"
+    esm_scores_path = tmp_path / "esm_scores.tsv"
+    occurrences_path = tmp_path / "occurrences.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_path = tmp_path / "frameaware.tsv"
+
+    pd.DataFrame(
+        [
+            {"candidate_id": "c1", "candidate_rank": 1, "composite_score": 0.99},
+            {"candidate_id": "c2", "candidate_rank": 2, "composite_score": 0.98},
+        ]
+    ).to_csv(ranked_path, sep="\t", index=False)
+    pd.DataFrame(
+        [
+            {"candidate_id": "c1", "esm_similarity_score": 0.1},
+            {"candidate_id": "c2", "esm_similarity_score": 0.9},
+        ]
+    ).to_csv(esm_scores_path, sep="\t", index=False)
+    pd.DataFrame(
+        [
+            {
+                "candidate_id": "c1",
+                "peptide_seq": "MAE",
+                "peptide_hash": "h1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nt_start_orf": 0,
+                "nt_end_orf": 9,
+                "orf_type": "full",
+                "has_start_codon": True,
+                "start_codon_triplet": "ATG",
+                "start_codon_nt_pos": 0,
+                "orf_id": "o1",
+            },
+            {
+                "candidate_id": "c2",
+                "peptide_seq": "MAE",
+                "peptide_hash": "h2",
+                "genome_id": "g2",
+                "contig_id": "g2::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nt_start_orf": 0,
+                "nt_end_orf": 9,
+                "orf_type": "full",
+                "has_start_codon": True,
+                "start_codon_triplet": "ATG",
+                "start_codon_nt_pos": 0,
+                "orf_id": "o2",
+            },
+        ]
+    ).to_csv(occurrences_path, sep="\t", index=False)
+    _write_fasta(contigs_fna, [("g1::c1", "ATGGCTGAA"), ("g2::c1", "ATGGCTGAA")])
+
+    run_conservation_frameaware(
+        ranked_path,
+        occurrences_path,
+        contigs_fna,
+        out_path,
+        shuffle_iterations=5,
+        top_n=1,
+        seed=42,
+        candidate_source="esm_scores",
+        esm_scores_tsv=esm_scores_path,
+    )
+
+    out = pd.read_csv(out_path, sep="\t")
+    assert out["candidate_id"].tolist() == ["c2"]
+    assert "candidate_source=esm_scores" in str(out.iloc[0]["notes"])

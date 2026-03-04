@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from workflow.scripts.generate_report import build_report
+from workflow.scripts.reporting.generate_report import build_report
 
 
 def test_reporting_bundle_contains_qc_status(tmp_path: Path) -> None:

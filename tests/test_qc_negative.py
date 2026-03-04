@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from workflow.scripts.qc_validate import qc_validate
+from workflow.scripts.qc.qc_validate import qc_validate
 
 
 def test_qc_fails_on_duplicate_candidate_ids(tmp_path: Path) -> None:
@@ -59,14 +59,25 @@ def test_qc_fails_on_duplicate_candidate_ids(tmp_path: Path) -> None:
     ranked_path = tmp_path / "ranked.tsv"
     report_path = tmp_path / "qc.json"
 
-    manifest_path.write_text(json.dumps({"config_sha256": "abc", "run_id": "run_x"}), encoding="utf-8")
+    manifest_payload = {
+        "run_id": "run_x",
+        "timestamp_utc": "2026-03-01T00:00:00Z",
+        "git_commit": "unknown",
+        "config_sha256": "a" * 64,
+        "config_normalized_path": "output/provenance/config.normalized.yaml",
+        "config_normalized": {"conservation": {"shuffle_mode": "within_aa_permutation"}},
+        "enabled_domains": {"qc_validation": True},
+        "input_checksums": {},
+        "software_versions": {"python": "3.11.0", "snakemake": "9.0.0"},
+    }
+    manifest_path.write_text(json.dumps(manifest_payload), encoding="utf-8")
     dataset.to_csv(dataset_path, sep="\t", index=False)
     ranked.to_csv(ranked_path, sep="\t", index=False)
 
     snakemake = SimpleNamespace(
         input=SimpleNamespace(manifest=str(manifest_path), dataset_tsv=str(dataset_path), ranked_tsv=str(ranked_path)),
         output=SimpleNamespace(report=str(report_path)),
-        params={"top_n": 10},
+        params={"top_n": 10, "conservation_candidate_source": "ranking"},
         log=[],
     )
 

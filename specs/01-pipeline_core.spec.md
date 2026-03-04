@@ -8,8 +8,8 @@ paths:
     - "workflow/envs/core.yaml"
     - "workflow/envs/embeddings.yaml"
     - "workflow/envs/genotyping.yaml"
-    - "workflow/scripts/validate_config.py"
-    - "workflow/scripts/write_manifest.py"
+    - "workflow/scripts/core/validate_config.py"
+    - "workflow/scripts/core/write_manifest.py"
     - "config.yaml"
   target:
     - "workflow/Snakefile"
@@ -17,8 +17,8 @@ paths:
     - "workflow/envs/core.yaml"
     - "workflow/envs/embeddings.yaml"
     - "workflow/envs/genotyping.yaml"
-    - "workflow/scripts/validate_config.py"
-    - "workflow/scripts/write_manifest.py"
+    - "workflow/scripts/core/validate_config.py"
+    - "workflow/scripts/core/write_manifest.py"
     - "workflow/config.schema.yaml"
 exports:
   - "output/provenance/run_manifest.json"
@@ -28,7 +28,7 @@ consumes:
   - "git metadata (optional)"
 verification:
   - "snakemake -n output/provenance/run_manifest.json"
-  - "python workflow/scripts/validate_config.py --config config.yaml --schema workflow/config.schema.yaml"
+  - "python workflow/scripts/core/validate_config.py --config config.yaml --schema workflow/config.schema.yaml"
 status: "active"
 ---
 
@@ -45,6 +45,8 @@ status: "active"
 - Config is normalized (defaults applied, types validated) before downstream domains read it.
 - Domain rules should include `run_manifest.json` as an input dependency so partial target invocations still materialize provenance.
 - Domain rules should bind reproducible conda environments (`conda:`) so the full DAG is runnable with `snakemake --use-conda`.
+- When `embeddings.enabled=true`, manifest software version capture must fail fast if required HF stack dependencies
+  (`torch`, `transformers`, `huggingface_hub`) are unavailable.
 
 ## Output Contract
 `run_manifest.json` must include:
@@ -52,7 +54,7 @@ status: "active"
 - config sha256 + a copy of normalized config (`config_normalized`)
 - input file checksums (sha256)
 - enabled domain gates
-- software versions (required: python + snakemake; optional: torch/esm when enabled)
+- software versions (required: python + snakemake; optional: torch/transformers/huggingface_hub when embeddings are enabled)
 - timestamps and run_id
 
 ## Test Strategy

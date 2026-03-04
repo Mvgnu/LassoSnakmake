@@ -22,9 +22,18 @@ def _records_from_dataset(dataset_tsv: Path) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     ordered = frame.sort_values(["candidate_id"], kind="mergesort")
     for row in ordered.itertuples(index=False):
+        if pd.isna(row.peptide_seq):
+            raise ValueError(
+                "HMM profile build dataset contains missing peptide sequence for "
+                f"candidate_id={str(row.candidate_id)}"
+            )
         sequence = _clean_peptide(str(row.peptide_seq))
-        if sequence:
-            out.append((str(row.candidate_id), sequence))
+        if not sequence:
+            raise ValueError(
+                "HMM profile build dataset contains empty peptide sequence for "
+                f"candidate_id={str(row.candidate_id)}"
+            )
+        out.append((str(row.candidate_id), sequence))
     return out
 
 
@@ -32,8 +41,12 @@ def _records_from_fasta(source_faa: Path) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     for rec in SeqIO.parse(str(source_faa), "fasta"):
         sequence = _clean_peptide(str(rec.seq))
-        if sequence:
-            out.append((str(rec.id), sequence))
+        if not sequence:
+            raise ValueError(
+                "HMM profile build FASTA contains empty peptide sequence for "
+                f"record_id={str(rec.id)}"
+            )
+        out.append((str(rec.id), sequence))
     out.sort(key=lambda item: item[0])
     return out
 

@@ -159,11 +159,13 @@ rule genotyping_consensus_contigs:
 rule genotyping_variant_effects:
     input:
         variants_tsv=f"{OUTPUT_DIR}/genotyping/variants/variants.tsv",
-        reference_gbk=lambda wc: config.get("genotyping", {}).get("reference_gbk", ""),
+        contigs_fna=f"{OUTPUT_DIR}/genomes/contigs.fna",
+        cds_tsv=f"{OUTPUT_DIR}/genomes/cds.tsv",
     output:
         effects_tsv=f"{OUTPUT_DIR}/genotyping/effects/variant_effects.tsv",
     params:
         scope=config.get("genotyping", {}).get("effects", {}).get("scope", "cds"),
+        genetic_table=config.get("genetic_table", 11),
     log:
         "logs/genotyping_variant_effects.log",
     conda:

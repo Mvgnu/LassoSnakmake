@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from workflow.scripts.core.write_manifest import _software_versions
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VENV_PYTHON = REPO_ROOT / ".venv/bin/python"
@@ -45,6 +46,7 @@ def test_manifest_includes_query_tsv_checksum_and_domain_gates() -> None:
     assert payload["config_normalized"]["peptide_mapping"]["source"] == "query"
     assert "python" in payload.get("software_versions", {})
     assert "snakemake" in payload.get("software_versions", {})
+    assert "esm" not in payload.get("software_versions", {})
 
 
 def test_partial_target_still_materializes_manifest() -> None:
@@ -53,3 +55,29 @@ def test_partial_target_still_materializes_manifest() -> None:
 
     _run_manifest(config_path, "tests/tmp/query_output/mapping/candidate_occurrences.tsv")
     assert manifest_path.exists()
+
+
+def test_software_versions_reports_hf_stack_when_embeddings_enabled() -> None:
+    versions = _software_versions({"embeddings": {"enabled": True}})
+    assert "python" in versions
+    assert "snakemake" in versions
+    assert "torch" in versions
+    assert "transformers" in versions
+    assert "huggingface_hub" in versions
+    assert "esm" not in versions
+
+
+def test_software_versions_fails_when_embeddings_dependency_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _fake_package_version(distribution: str, module_name: str) -> str:
+        if distribution == "transformers":
+            return "missing"
+        return "1.0.0"
+
+    monkeypatch.setattr(
+        "workflow.scripts.core.write_manifest._package_version",
+        _fake_package_version,
+    )
+    with pytest.raises(ValueError, match="dependency version could not be resolved"):
+        _software_versions({"embeddings": {"enabled": True}})

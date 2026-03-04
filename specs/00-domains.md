@@ -22,6 +22,8 @@ pipeline e2e verifiable and reproducible.
    - Optional consensus-contig emission in genome_ingest contract shape for downstream reuse.
 3. `genome_ingest` (`workflow/rules/genome_ingest.smk`):
    - Canonicalizes inputs (GBK/FASTA) into stable contig FASTA + metadata for downstream coordinate extraction.
+   - Runs one ingest job per GBK and a deterministic merge step to reduce memory pressure and isolate malformed files.
+   - Emits `output/genomes/ingest_status.tsv` with per-GBK ingest status/error details.
    - Emits canonical CDS feature metadata (`output/genomes/cds.tsv`) as shared CDS truth for downstream domains.
    - When genotyping consensus mode is enabled, projects `output/genotyping/consensus/contigs.*` into canonical genome ingest outputs.
 4. `orf_harvesting` (`workflow/rules/orf_harvesting.smk`):
@@ -36,6 +38,7 @@ pipeline e2e verifiable and reproducible.
    - Includes native long-sequence chunking/masking utility (`workflow/scripts/embeddings/esm_long_embedder.py`).
 8. `scoring` (`workflow/rules/scoring.smk`):
    - Multi-modal scoring (HMM / rules / ESM similarity) emitting contract TSVs keyed by candidate_id.
+   - ESM supports optional ORF-universe retrieval mode with Top-K hit export (`output/scoring/esm_retrieval_top_hits.tsv`).
    - Supports optional deterministic HMM profile construction from dataset candidates or external FASTA before HMM scoring.
    - ESM scoring includes grouped Top-N mean by `locus=` reference metadata.
    - Rules scoring supports profile-driven constraints (`scoring.rules_profile` / `scoring.rules_profile_path`).
@@ -46,6 +49,7 @@ pipeline e2e verifiable and reproducible.
    - Exports deterministic `codon_usage.json` consumed by weighted conservation nulls.
 11. `conservation` (`workflow/rules/conservation.smk`):
    - Empirical null distributions (codon shuffles) + cross-genome mapping from peptide_mapping outputs.
+   - Candidate selection source is config-driven (`conservation.candidate_source`): ranking output or ESM score Top-N.
    - Default null shuffle mode preserves per-AA codon multisets (`within_aa_permutation`), with explicit fallback mode (`synonymous_replacement`).
    - Optional weighted null (`weighted_synonymous_replacement`) consumes codon usage profiles with explicit scope (`per_genome` or `global`).
 12. `conservation_frameaware` (`workflow/scripts/conservation/check_conservation_frameaware.py`, optional):

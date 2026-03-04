@@ -12,12 +12,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from workflow.contracts.json_contracts import validate_genotyping_report
+from workflow.contracts.json_contracts import validate_run_manifest
 from workflow.contracts.tsv import (
+    validate_genotyping_coverage_summary_tsv,
     validate_genotyping_mapping_qc_tsv,
     validate_genotyping_outliers_tsv,
     validate_genotyping_variants_tsv,
 )
-from workflow.scripts.genotyping.common import write_json, write_tsv
+from workflow.scripts.genotyping.common import parse_sample_bed_intervals, write_json, write_tsv
 
 
 def _variant_id(sample_id: str, contig_id: str, pos0: int, ref: str, alt: str) -> str:
@@ -36,36 +38,13 @@ def _classify_call_state(af: float | None, mixed_min: float, mixed_max: float, f
     return "ambiguous"
 
 
-def _parse_sample_bed(path: Path, with_meta: bool = False) -> dict[tuple[str, str], list[tuple[int, int]]]:
-    out: dict[tuple[str, str], list[tuple[int, int]]] = {}
-    if not path.exists():
-        return out
-    with path.open("r", encoding="utf-8") as handle:
-        for raw in handle:
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split("\t")
-            if len(parts) < 4:
-                continue
-            sample_id = str(parts[0])
-            contig_id = str(parts[1])
-            start = int(parts[2])
-            end = int(parts[3])
-            out.setdefault((sample_id, contig_id), []).append((start, end))
-    for key in list(out.keys()):
-        out[key] = sorted(out[key], key=lambda item: (item[0], item[1]))
-    return out
-
-
 def _overlaps(start: int, end: int, intervals: list[tuple[int, int]]) -> bool:
     for left, right in intervals:
-        if right <= start:
-            continue
-        if left >= end:
-            return False
-        if left < end and right > start:
-            return True
+        if right > start:
+            if left >= end:
+                return False
+            if left < end:
+                return True
     return False
 
 
@@ -106,9 +85,10 @@ def filter_and_summarize_variants(
     mapping_qc = pd.read_csv(mapping_qc_tsv, sep="\t")
     validate_genotyping_mapping_qc_tsv(mapping_qc)
     coverage_summary = pd.read_csv(coverage_summary_tsv, sep="\t")
+    validate_genotyping_coverage_summary_tsv(coverage_summary)
     raw_variants = pd.read_csv(raw_variants_tsv, sep="\t")
-    repeat_intervals = _parse_sample_bed(repeat_regions_bed)
-    callable_intervals = _parse_sample_bed(callable_regions_bed)
+    repeat_intervals = parse_sample_bed_intervals(repeat_regions_bed)
+    callable_intervals = parse_sample_bed_intervals(callable_regions_bed)
 
     variant_rows: list[dict[str, object]] = []
     for row in raw_variants.itertuples(index=False):
@@ -237,12 +217,12 @@ def filter_and_summarize_variants(
                         conflict_indices.add(prev_idx)
                         conflict_indices.add(row_idx)
                         prev_end = max(prev_end, end)
-                        continue
-                    prev_idx = row_idx
-                    prev_end = end
-                    prev_start = start
-                    prev_ref = str(row.ref)
-                    prev_is_single_base_snp = bool(row.is_single_base_snp)
+                    else:
+                        prev_idx = row_idx
+                        prev_end = end
+                        prev_start = start
+                        prev_ref = str(row.ref)
+                        prev_is_single_base_snp = bool(row.is_single_base_snp)
         if conflict_indices:
             for row_idx in sorted(conflict_indices):
                 notes = _append_note(str(variants.at[row_idx, "notes"]), "overlap_conflict")
@@ -402,8 +382,9 @@ def filter_and_summarize_variants(
     validate_genotyping_outliers_tsv(outliers)
 
     manifest = json.loads(manifest_json.read_text(encoding="utf-8"))
-    run_id = str(manifest.get("run_id", ""))
-    config_hash = str(manifest.get("config_sha256", ""))
+    validate_run_manifest(manifest)
+    run_id = str(manifest["run_id"])
+    config_hash = str(manifest["config_sha256"])
     reference_id = str(mapping_qc.iloc[0]["reference_id"]) if not mapping_qc.empty else ""
 
     per_sample_summary: dict[str, dict[str, object]] = {}

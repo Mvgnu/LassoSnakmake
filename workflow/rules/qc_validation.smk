@@ -21,6 +21,10 @@ rule qc_validate:
         if config.get("scoring", {}).get("enabled", True)
         and config.get("scoring", {}).get("esm_enabled", False)
         else [],
+        esm_hits_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/esm_retrieval_top_hits.tsv"
+        if config.get("scoring", {}).get("enabled", True)
+        and config.get("scoring", {}).get("esm_enabled", False)
+        else [],
         occurrences_tsv=lambda wc: f"{OUTPUT_DIR}/mapping/candidate_occurrences.tsv"
         if config.get("peptide_mapping", {}).get("enabled", True)
         else [],
@@ -43,6 +47,9 @@ rule qc_validate:
         if config.get("evaluation_holdout", {}).get("enabled", False)
         else [],
         holdout_topk_tsv=lambda wc: f"{OUTPUT_DIR}/bench/holdout/identity/holdout_topk.tsv"
+        if config.get("evaluation_holdout", {}).get("enabled", False)
+        else [],
+        holdout_top_hits_tsv=lambda wc: f"{OUTPUT_DIR}/bench/holdout/identity/holdout_top_hits.tsv"
         if config.get("evaluation_holdout", {}).get("enabled", False)
         else [],
         holdout_summary_json=lambda wc: f"{OUTPUT_DIR}/bench/holdout/identity/holdout_summary.json"
@@ -76,9 +83,12 @@ rule qc_validate:
         report=f"{OUTPUT_DIR}/qc/qc_report.json",
     params:
         top_n=config.get("qc_validation", {}).get("top_n", 25),
+        conservation_candidate_source=config.get("conservation", {}).get(
+            "candidate_source", "ranking"
+        ),
     log:
         "logs/qc_validate.log",
     conda:
         "../envs/embeddings.yaml",
     script:
-        "../scripts/qc_validate.py"
+        "../scripts/qc/qc_validate.py"

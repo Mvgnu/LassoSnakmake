@@ -35,9 +35,16 @@ status: "active"
   - candidate_id = blake2b(genome_id, contig_id, strand, frame, nt_start_core, nt_end_core, peptide_seq, anchor_id)
 - TSV must include coordinate anchors:
   - enough to re-fetch DNA windows later without re-parsing GBK features
+- Candidate windows are peptide-derived:
+  - `nt_start_window/nt_end_window` must cover the full candidate peptide interval
+    (core + configured N/C extensions) and are emitted as the exact candidate span.
 - ORF-driven matching is authoritative:
   - candidates are generated from `orfs.tsv` peptide sequences (not direct genome NT motif search)
   - processing is deterministic per genome (`genome_id`) and per ORF ordering
+- Lab core input is explicit and fail-fast:
+  - `lab_core.csv` must provide both anchor identifier and core peptide columns
+  - core peptides must contain only amino-acid letters (`A-Z`) after trimming
+  - invalid/empty/missing anchor/core rows are rejected (no silent row dropping or auto-generated anchor IDs)
 - N/C-term extension gating is explicit and deterministic:
   - `nterm_extension_aa = core_match_start_aa`
   - `cterm_extension_aa = peptide_len_aa - (core_match_start_aa + core_len_aa)`
@@ -57,7 +64,7 @@ Required columns:
 - nt_start_core, nt_end_core
 - nterm_extension_aa, cterm_extension_aa
 - anchor_id (from lab_core.csv) + anchor metadata fields you rely on
-- window_up_nt, window_down_nt (or explicit nt_start_window/nt_end_window)
+- nt_start_window, nt_end_window (exact candidate interval; no additional dataset-level window offsets)
 - cds_length (if relevant), source_locus_id (optional)
 
 ## Test Strategy

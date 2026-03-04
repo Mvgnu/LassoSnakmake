@@ -4,14 +4,15 @@ description: "Optional organism-derived codon usage profiles for weighted synony
 paths:
   current:
     - "workflow/rules/codon_usage.smk"
-    - "workflow/scripts/build_codon_usage.py"
+    - "workflow/scripts/conservation/build_codon_usage.py"
   target:
     - "workflow/rules/codon_usage.smk"
-    - "workflow/scripts/build_codon_usage.py"
+    - "workflow/scripts/conservation/build_codon_usage.py"
 exports:
   - "output/genomes/codon_usage.json"
 consumes:
-  - "input/*.gbk"
+  - "genome_ingest.output/genomes/cds.tsv (when basis=cds)"
+  - "genome_ingest.output/genomes/contigs.fna"
   - "genome_ingest.output/genomes/contigs.tsv"
   - "orf_harvesting.output/orfs/orfs.tsv (when basis=six_frame_highconf)"
 verification:
@@ -22,7 +23,7 @@ status: "active"
 # Codon Usage Domain
 
 ## Scope
-- Build deterministic codon-usage probability profiles for bacterial table 11.
+- Build deterministic codon-usage probability profiles for configured `genetic_table` (default: 11).
 - Provide a reusable artifact consumed by conservation weighted null mode:
   - `conservation.shuffle_mode = weighted_synonymous_replacement`.
 
@@ -35,6 +36,12 @@ status: "active"
 - Explicit basis and scope in artifact metadata:
   - `basis in {cds, six_frame_highconf}`
   - `scope in {per_genome, global}`
+- Genetic table is explicit and config-driven:
+  - `genetic_table=config.genetic_table` (default 11)
+- Direct codon usage builders consume already validated upstream inputs; defensive re-filtering of six-frame highconf ORFs is out of scope here.
+- CDS basis must consume the canonical ingest CDS contract (`output/genomes/cds.tsv`) to avoid duplicated GBK parsing logic across domains.
+- No extra codon-usage-only ORF length filters:
+  - `six_frame_highconf` consumes `output/orfs/orfs.tsv` exactly as emitted by ORF harvesting contracts.
 - Pseudocount smoothing is explicit and reproducible:
   - probability per amino acid codon set sums to 1.0 (within tolerance).
 

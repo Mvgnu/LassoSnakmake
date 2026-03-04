@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from workflow.scripts.map_peptides_to_orfs import map_peptides
+from workflow.scripts.mapping.map_peptides_to_orfs import map_peptides
 
 
 def _write_fasta(path: Path, entries: list[tuple[str, str]]) -> None:
@@ -100,4 +100,4 @@ def test_peptide_mapping_orf_type_classification(tmp_path: Path) -> None:
     map_peptides(dataset_tsv, db_path, contigs_fna, out_tsv, out_fna)
 
     occurrences = pd.read_csv(out_tsv, sep="\t")
-    assert set(occurrences["orf_type"]) == {"full", "fragment_leader", "fragment_tail", "internal_peptide"}
+    assert set(occurrences["orf_type"]) == {"full", "internal_peptide"}

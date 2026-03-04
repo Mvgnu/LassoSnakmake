@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from workflow.contracts.sqlite_contracts import validate_orf_index_sqlite
-from workflow.scripts.index_orfs import build_index
+from workflow.scripts.orfs.index_orfs import build_index
 
 
 def test_validate_orf_index_sqlite_passes_on_built_index(tmp_path: Path) -> None:

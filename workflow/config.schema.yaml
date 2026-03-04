@@ -29,6 +29,13 @@ properties:
       enabled:
         type: bool
         default: true
+      limit_gbks:
+        type: int
+        default: 0
+        minimum: 0
+      fail_on_malformed_gbk:
+        type: bool
+        default: false
 
   orf_harvesting:
     type: dict
@@ -53,6 +60,14 @@ properties:
         default: ["ATG", "GTG", "TTG"]
         items:
           type: str
+      min_reporting_genomes:
+        type: int
+        default: 2
+        minimum: 1
+      min_reporting_aa:
+        type: int
+        default: 30
+        minimum: 1
 
   dataset:
     type: dict
@@ -63,26 +78,18 @@ properties:
         default: true
       lab_csv:
         type: str
-        default: "input/lab_core.csv"
+        default: "input/lab_core_lasso.tsv"
       min_core_aa:
         type: int
         default: 6
         minimum: 1
-      window_up_nt:
-        type: int
-        default: 90
-        minimum: 0
-      window_down_nt:
-        type: int
-        default: 90
-        minimum: 0
       nterm_extension_min_aa:
         type: int
-        default: 0
+        default: 8
         minimum: 0
       nterm_extension_max_aa:
         type: int
-        default: 1000000
+        default: 100
         minimum: 0
       cterm_extension_min_aa:
         type: int
@@ -90,7 +97,7 @@ properties:
         minimum: 0
       cterm_extension_max_aa:
         type: int
-        default: 1000000
+        default: 4
         minimum: 0
 
   peptide_mapping:
@@ -114,7 +121,7 @@ properties:
     properties:
       enabled:
         type: bool
-        default: false
+        default: true
       backend:
         type: str
         default: "esm2"
@@ -146,16 +153,16 @@ properties:
         default: true
       hmm_enabled:
         type: bool
-        default: false
+        default: true
       rules_enabled:
         type: bool
         default: false
       esm_enabled:
         type: bool
-        default: false
+        default: true
       hmm_profile_mode:
         type: str
-        default: "provided"
+        default: "build_from_dataset"
         enum: ["provided", "build_from_dataset", "build_from_fasta"]
       hmm_profile:
         type: str
@@ -181,15 +188,35 @@ properties:
       rules_profile_path:
         type: [str, "null"]
         default: null
+      esm_reference_mode:
+        type: str
+        default: "dataset_reference"
+        enum: ["dataset_reference", "external"]
+      esm_similarity_mode:
+        type: str
+        default: "candidate_reference"
+        enum: ["candidate_reference", "orf_retrieval"]
       esm_reference_pt:
-        type: str
-        default: "input/holdout.pt"
+        type: [str, "null"]
+        default: null
       esm_reference_ids:
-        type: str
-        default: "input/holdout_ids.txt"
+        type: [str, "null"]
+        default: null
       esm_top_n:
         type: int
         default: 5
+        minimum: 1
+      esm_retrieval_scope:
+        type: str
+        default: "same_genome"
+        enum: ["same_genome", "all_orfs"]
+      esm_retrieval_top_k:
+        type: int
+        default: 50
+        minimum: 1
+      esm_score_batch_size:
+        type: int
+        default: 2048
         minimum: 1
 
   ranking:
@@ -210,7 +237,7 @@ properties:
         type: dict
         default:
           hmm_hit: 1.0
-          rule_score: 1.0
+          rule_score: 0.0
           esm_similarity_score: 1.0
         properties:
           hmm_hit:
@@ -218,7 +245,7 @@ properties:
             default: 1.0
           rule_score:
             type: float
-            default: 1.0
+            default: 0.0
           esm_similarity_score:
             type: float
             default: 1.0
@@ -357,15 +384,7 @@ properties:
     properties:
       enabled:
         type: bool
-        default: false
-      six_frame_highconf_min_aa:
-        type: int
-        default: 90
-        minimum: 1
-      six_frame_highconf_max_aa:
-        type: int
-        default: 600
-        minimum: 1
+        default: true
 
   conservation:
     type: dict
@@ -374,6 +393,10 @@ properties:
       enabled:
         type: bool
         default: true
+      candidate_source:
+        type: str
+        default: "ranking"
+        enum: ["ranking", "esm_scores"]
       frameaware_enabled:
         type: bool
         default: false
@@ -383,7 +406,7 @@ properties:
         minimum: 1
       shuffle_mode:
         type: str
-        default: "within_aa_permutation"
+        default: "weighted_synonymous_replacement"
         enum: ["within_aa_permutation", "synonymous_replacement", "weighted_synonymous_replacement"]
       codon_usage_scope:
         type: str
@@ -399,11 +422,15 @@ properties:
         minimum: 0.0
       frameaware_null_basis:
         type: str
-        default: "core_frame0"
-        enum: ["core_frame0", "translated_frame_synonymous"]
+        default: "frame_agnostic_other_frames"
+        enum: ["translated_frame_synonymous", "frame_agnostic_other_frames"]
+      frameaware_other_frame_selection:
+        type: str
+        default: "cycle"
+        enum: ["cycle", "random"]
       top_n:
         type: int
-        default: 50
+        default: 5
         minimum: 1
 
   qc_validation:
@@ -496,10 +523,10 @@ properties:
     properties:
       enabled:
         type: bool
-        default: false
+        default: true
       truth_source:
         type: str
-        default: "validated_faa"
+        default: "dataset"
         enum: ["validated_faa", "dataset"]
       validated_faa:
         type: str
@@ -508,6 +535,10 @@ properties:
         type: int
         default: 20000
         minimum: 1
+      search_scope:
+        type: str
+        default: "oracle_window"
+        enum: ["oracle_window", "genome_wide"]
       limit_gbks:
         type: int
         default: 0
@@ -523,3 +554,7 @@ properties:
       cluster_hits:
         type: bool
         default: false
+      top_k_candidates:
+        type: int
+        default: 10
+        minimum: 1

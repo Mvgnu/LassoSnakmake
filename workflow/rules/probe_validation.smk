@@ -29,4 +29,4 @@ rule stochastic_probe_decoys:
     conda:
         "../envs/embeddings.yaml",
     script:
-        "../scripts/stochastic_probe_decoys.py"
+        "../scripts/evaluation/stochastic_probe_decoys.py"

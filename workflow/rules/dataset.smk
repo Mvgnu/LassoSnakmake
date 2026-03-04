@@ -9,8 +9,6 @@ rule generate_dataset:
         tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv",
     params:
         min_core_aa=config.get("dataset", {}).get("min_core_aa", 6),
-        window_up_nt=config.get("dataset", {}).get("window_up_nt", 90),
-        window_down_nt=config.get("dataset", {}).get("window_down_nt", 90),
         nterm_extension_min_aa=config.get("dataset", {}).get("nterm_extension_min_aa", 0),
         nterm_extension_max_aa=config.get("dataset", {}).get("nterm_extension_max_aa", 1000000),
         cterm_extension_min_aa=config.get("dataset", {}).get("cterm_extension_min_aa", 0),
@@ -20,4 +18,4 @@ rule generate_dataset:
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/generate_dataset.py"
+        "../scripts/dataset/generate_dataset.py"

@@ -20,6 +20,9 @@ rule make_holdout_cases:
         cases_tsv=f"{OUTPUT_DIR}/bench/holdout/holdout_cases.tsv",
     params:
         window_nt=config.get("evaluation_holdout", {}).get("window_nt", 20000),
+        search_scope=config.get("evaluation_holdout", {}).get(
+            "search_scope", "oracle_window"
+        ),
         limit_gbks=config.get("evaluation_holdout", {}).get("limit_gbks", 0),
         limit_loci=config.get("evaluation_holdout", {}).get("limit_loci", 0),
         truth_source=HOLDOUT_TRUTH_SOURCE,
@@ -46,10 +49,17 @@ rule run_holdout_identity:
         else [],
     output:
         topk_tsv=f"{OUTPUT_DIR}/bench/holdout/identity/holdout_topk.tsv",
+        top_hits_tsv=f"{OUTPUT_DIR}/bench/holdout/identity/holdout_top_hits.tsv",
         summary_json=f"{OUTPUT_DIR}/bench/holdout/identity/holdout_summary.json",
     params:
         method=config.get("evaluation_holdout", {}).get("method", "identity_loo"),
         cluster_hits=config.get("evaluation_holdout", {}).get("cluster_hits", False),
+        top_k_candidates=config.get("evaluation_holdout", {}).get(
+            "top_k_candidates", 10
+        ),
+        search_scope=config.get("evaluation_holdout", {}).get(
+            "search_scope", "oracle_window"
+        ),
         truth_source=HOLDOUT_TRUTH_SOURCE,
     log:
         "logs/run_holdout_identity.log",

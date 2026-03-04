@@ -29,9 +29,15 @@ def _write_candidate_fasta(dataset: pd.DataFrame, out_faa: Path) -> list[str]:
         records = ordered.to_dict(orient="records")
         for row in records:
             cid = str(row["candidate_id"])
+            if pd.isna(row["peptide_seq"]):
+                raise ValueError(
+                    f"Dataset contains missing peptide sequence for candidate_id={cid}"
+                )
             seq = str(row["peptide_seq"]).strip().upper().replace("*", "")
             if not seq:
-                continue
+                raise ValueError(
+                    f"Dataset contains empty peptide sequence for candidate_id={cid}"
+                )
             ids.append(cid)
             _ = handle.write(f">{cid}\n{seq}\n")
     return ids
@@ -128,16 +134,16 @@ def score_hmm(
                     "hmm_bitscore": "",
                 }
             )
-            continue
-        is_hit = bool(float(hit.evalue) <= float(evalue_cutoff))
-        rows.append(
-            {
-                "candidate_id": cid,
-                "hmm_hit": is_hit,
-                "hmm_evalue": float(hit.evalue),
-                "hmm_bitscore": float(hit.bitscore),
-            }
-        )
+        else:
+            is_hit = bool(float(hit.evalue) <= float(evalue_cutoff))
+            rows.append(
+                {
+                    "candidate_id": cid,
+                    "hmm_hit": is_hit,
+                    "hmm_evalue": float(hit.evalue),
+                    "hmm_bitscore": float(hit.bitscore),
+                }
+            )
 
     out_df = pd.DataFrame(rows).sort_values(["candidate_id"], kind="mergesort")
     validate_hmm_scores_tsv(out_df)

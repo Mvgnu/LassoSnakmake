@@ -11,7 +11,7 @@ import pandas as pd
 
 
 def require_binary(name_or_path: str) -> str:
-    token = str(name_or_path or "").strip()
+    token = str(name_or_path).strip()
     if not token:
         raise RuntimeError("Missing required executable token")
     if "/" in token:
@@ -80,21 +80,59 @@ def write_json(payload: dict, path: Path) -> None:
 def parse_bed_intervals(path: Path) -> dict[str, list[tuple[int, int]]]:
     out: dict[str, list[tuple[int, int]]] = {}
     if not path.exists():
-        return out
+        raise FileNotFoundError(f"BED file not found: {path}")
     with path.open("r", encoding="utf-8") as handle:
-        for raw in handle:
+        for line_no, raw in enumerate(handle, start=1):
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
             parts = line.split("\t")
             if len(parts) < 3:
-                continue
+                raise ValueError(
+                    f"Invalid BED line {line_no} in {path}: expected at least 3 tab-separated fields"
+                )
             contig_id = str(parts[0])
             start = int(parts[1])
             end = int(parts[2])
+            if end <= start:
+                raise ValueError(
+                    f"Invalid BED interval at {path}:{line_no} ({start}, {end})"
+                )
             out.setdefault(contig_id, []).append((start, end))
     for contig_id in list(out.keys()):
         out[contig_id] = sorted(out[contig_id], key=lambda item: (item[0], item[1]))
+    return out
+
+
+def parse_sample_bed_intervals(path: Path) -> dict[tuple[str, str], list[tuple[int, int]]]:
+    out: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    if not path.exists():
+        raise FileNotFoundError(f"BED file not found: {path}")
+    with path.open("r", encoding="utf-8") as handle:
+        for line_no, raw in enumerate(handle, start=1):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 4:
+                raise ValueError(
+                    f"Invalid sample BED line {line_no} in {path}: expected at least 4 tab-separated fields"
+                )
+            sample_id = str(parts[0]).strip()
+            contig_id = str(parts[1]).strip()
+            if not sample_id or not contig_id:
+                raise ValueError(
+                    f"Invalid sample BED line {line_no} in {path}: sample_id and contig_id must be non-empty"
+                )
+            start = int(parts[2])
+            end = int(parts[3])
+            if end <= start:
+                raise ValueError(
+                    f"Invalid sample BED interval at {path}:{line_no} ({start}, {end})"
+                )
+            out.setdefault((sample_id, contig_id), []).append((start, end))
+    for key in list(out.keys()):
+        out[key] = sorted(out[key], key=lambda item: (item[0], item[1]))
     return out
 
 

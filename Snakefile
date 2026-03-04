@@ -31,7 +31,24 @@ def conservation_weighted_codon_usage_enabled() -> bool:
 
 INPUT_DIR = config.get("input_dir", "input")
 OUTPUT_DIR = config.get("output_dir", "output")
-GBK_FILES = sorted(glob.glob(f"{INPUT_DIR}/*.gbk"))
+
+
+def selected_gbk_files() -> list[str]:
+    files = sorted(glob.glob(f"{INPUT_DIR}/*.gbk"))
+    ingest_cfg = config.get("genome_ingest", {})
+    raw_limit = 0
+    if isinstance(ingest_cfg, dict):
+        raw_limit = ingest_cfg.get("limit_gbks", 0)
+    try:
+        limit = int(raw_limit)
+    except (TypeError, ValueError):
+        limit = 0
+    if limit > 0:
+        return files[:limit]
+    return files
+
+
+GBK_FILES = selected_gbk_files()
 
 
 include: "workflow/rules/pipeline_core.smk"
@@ -84,6 +101,9 @@ def all_targets() -> list[str]:
 
     if domain_enabled("genotyping", False):
         targets.append(f"{OUTPUT_DIR}/genotyping/summary/genotyping_report.json")
+    if domain_enabled("orf_harvesting", True):
+        targets.append(f"{OUTPUT_DIR}/orfs/orf_summary.tsv")
+        targets.append(f"{OUTPUT_DIR}/orfs/interesting_orfs.tsv")
     if domain_enabled("ranking", True):
         targets.append(f"{OUTPUT_DIR}/scoring/ranked_candidates.tsv")
     if domain_enabled("peptide_mapping", True):

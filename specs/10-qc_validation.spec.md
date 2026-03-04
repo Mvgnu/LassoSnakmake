@@ -4,10 +4,10 @@ description: "Cross-domain correctness checks + determinism checks + pipeline sa
 paths:
   current:
     - "workflow/rules/qc_validation.smk"
-    - "workflow/scripts/qc_validate.py"
+    - "workflow/scripts/qc/qc_validate.py"
   target:
     - "workflow/rules/qc_validation.smk"
-    - "workflow/scripts/qc_validate.py"
+    - "workflow/scripts/qc/qc_validate.py"
 exports:
   - "output/qc/qc_report.json"
 consumes:
@@ -45,8 +45,10 @@ status: "active"
     - have >=1 occurrence, or
     - are explicitly marked as “unmapped” with reason
 - conservation integrity:
-  - if enabled, metrics rows correspond to ranked candidates
-  - if frameaware enabled, frameaware metrics rows correspond to ranked candidates
+  - if enabled, metrics rows correspond to conservation candidate source set:
+    - ranked candidates when `conservation.candidate_source=ranking`
+    - ESM scores candidate set when `conservation.candidate_source=esm_scores`
+  - if frameaware enabled, frameaware metrics rows follow the same source rule
   - if weighted null enabled, codon usage artifact passes contract validation and contains required genome profiles
 - genotyping integrity:
   - if enabled, genotyping contracts pass validation (`mapping_qc`, `variants`, `outliers`, report)

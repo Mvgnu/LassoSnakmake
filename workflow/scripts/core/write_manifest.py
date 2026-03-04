@@ -95,6 +95,13 @@ def _software_versions(config: dict[str, Any]) -> dict[str, str]:
             "huggingface-hub",
             "huggingface_hub",
         )
+        for dep in ["torch", "transformers", "huggingface_hub"]:
+            value = str(versions[dep])
+            if value == "missing" or value.startswith("error:"):
+                raise ValueError(
+                    "Embeddings are enabled but dependency version could not be resolved: "
+                    f"{dep}={value}"
+                )
 
     return versions
 

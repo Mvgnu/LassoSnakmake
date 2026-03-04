@@ -37,7 +37,7 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 2. `contracts`: shared schemas/validators/ID+coordinate conventions
 3. `genotyping` (optional): read-based bacterial genotyping truth layer + outlier tracking
 4. `genome_ingest`: canonical contig FASTA + contig metadata TSV + canonical CDS metadata TSV (`output/genomes/cds.tsv`)
-5. `orf_harvesting`: 6-frame ORFs + SQLite index + peptide recurrence
+5. `orf_harvesting`: 6-frame ORFs + SQLite index + peptide recurrence + ORF summary/report artifacts
 6. `peptide_mapping`: AA -> ORF/DNA occurrences + windows
 7. `dataset`: stable candidate set from lab anchors/motifs
 8. `embeddings`: deterministic embedding tensor + metadata
@@ -63,13 +63,19 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 - Domain interfaces are contract-validated (TSV/FASTA/SQLite/JSON).
 - Rules are conda-bound for reproducible execution (`snakemake --use-conda`).
 - Genetic code usage is config-driven via `genetic_table` (default 11) and propagated across ORF/codon/conservation/effects domains.
+- `peptide_mapping` source selection is explicit (`dataset` or `query`); there is no implicit auto-detection fallback.
 
 ## Environment Contracts
 - `workflow/envs/core.yaml`: baseline pipeline Python stack for non-embedding domains.
 - `workflow/envs/embeddings.yaml`: torch + transformers stack for embeddings/probe/ESM scoring + QC with embedding checks.
 - `workflow/envs/genotyping.yaml`: genotyping toolchain (`fastp`, `bwa`/`bowtie2`, `samtools`, `bcftools`) plus Python stack.
+- When `embeddings.enabled=true`, manifest capture fails fast if required HF stack deps (`torch`, `transformers`, `huggingface_hub`) are unavailable.
 
 ## Conservation Null Modes
+- Candidate source into null analysis is explicit:
+  - `conservation.candidate_source=ranking` uses `ranked_candidates.tsv`.
+  - `conservation.candidate_source=esm_scores` uses `esm_scores.tsv` ordered by `esm_similarity_score` desc (tie-break `candidate_id`).
+  - `conservation.top_n` applies to the selected source (for ESM Top-10 set `top_n: 10`).
 - `within_aa_permutation` (default): preserves per-AA codon multiset.
 - `synonymous_replacement`: uniform synonymous replacement.
 - `weighted_synonymous_replacement` (opt-in): weighted synonymous replacement from `codon_usage.json`.
@@ -83,12 +89,22 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 ## Embeddings Notes
 - `embeddings.backend=esm2` uses masked-residue pooling and requires HuggingFace `transformers`.
 - Long sequence embedding is native (`workflow/scripts/embeddings/esm_long_embedder.py`).
+- ESM scoring defaults to in-DAG dataset reference mode (`scoring.esm_reference_mode=dataset_reference`) using generated candidate embeddings with self-match exclusion.
+- Optional external reference mode (`scoring.esm_reference_mode=external`) consumes `scoring.esm_reference_pt` + `scoring.esm_reference_ids` and fails fast if artifacts are missing.
+- ORF retrieval mode is available for ESM scoring:
+  - `scoring.esm_similarity_mode=orf_retrieval`
+  - emits `output/scoring/esm_retrieval_top_hits.tsv` with per-candidate Top-K ORF hits
+  - uses `scoring.esm_retrieval_scope` (`same_genome` or `all_orfs`) and `scoring.esm_retrieval_top_k`
 
 ## Holdout Evaluation Notes
 - Enabled with `evaluation_holdout.enabled=true`.
+- Retrieval breadth is explicit via `evaluation_holdout.search_scope`:
+  - `oracle_window` (recompute around locus using `evaluation_holdout.window_nt`)
+  - `genome_wide` (all ORFs in `case.genome_id`)
 - Produces deterministic cases and Top-K artifacts:
   - `output/bench/holdout/holdout_cases.tsv`
   - `output/bench/holdout/identity/holdout_topk.tsv`
+  - `output/bench/holdout/identity/holdout_top_hits.tsv`
   - `output/bench/holdout/identity/holdout_summary.json`
   - `output/bench/holdout/bench_compare.json`
 - Optional deterministic dedupe-by-sequence ranking behavior:
@@ -123,6 +139,12 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
   - Effects projection consumes canonical ingest outputs (`output/genomes/cds.tsv`, `output/genomes/contigs.fna`) rather than reparsing GBK.
 
 ## Quick Verification
+- Canonical command wrappers (repo root):
+  - `make dryrun`
+  - `make smoke-dryrun`
+  - `make smoke-run`
+  - `make test`
+  - `make typecheck`
 - Dry-run full smoke DAG:
   - `.venv/bin/python -m snakemake -n --configfile tests/config.smoke.yaml -- all`
 - Run smoke target to QC:

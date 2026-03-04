@@ -51,6 +51,19 @@ def test_normalize_config_rejects_esm_without_embeddings() -> None:
         normalize_config(invalid, schema)
 
 
+def test_normalize_config_rejects_esm_orf_retrieval_without_orf_harvesting() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["scoring"]["enabled"] = True
+    invalid["scoring"]["esm_enabled"] = True
+    invalid["scoring"]["esm_similarity_mode"] = "orf_retrieval"
+    invalid["embeddings"]["enabled"] = True
+    invalid["orf_harvesting"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
 def test_normalize_config_rejects_hmm_build_from_fasta_without_source_faa() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
@@ -180,6 +193,18 @@ def test_normalize_config_rejects_evaluation_holdout_without_validated_faa() -> 
         normalize_config(invalid, schema)
 
 
+def test_normalize_config_accepts_oracle_window_with_validated_truth_source() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg.setdefault("evaluation_holdout", {})
+    cfg["evaluation_holdout"]["enabled"] = True
+    cfg["evaluation_holdout"]["truth_source"] = "validated_faa"
+    cfg["evaluation_holdout"]["search_scope"] = "oracle_window"
+
+    normalized = normalize_config(cfg, schema)
+    assert normalized["evaluation_holdout"]["search_scope"] == "oracle_window"
+
+
 def test_normalize_config_rejects_dataset_truth_source_without_dataset_enabled() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
@@ -190,6 +215,18 @@ def test_normalize_config_rejects_dataset_truth_source_without_dataset_enabled()
 
     with pytest.raises(ValueError):
         normalize_config(invalid, schema)
+
+
+def test_normalize_config_accepts_dataset_truth_source_with_oracle_scope() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg.setdefault("evaluation_holdout", {})
+    cfg["evaluation_holdout"]["enabled"] = True
+    cfg["evaluation_holdout"]["truth_source"] = "dataset"
+    cfg["evaluation_holdout"]["search_scope"] = "oracle_window"
+
+    normalized = normalize_config(cfg, schema)
+    assert normalized["evaluation_holdout"]["search_scope"] == "oracle_window"
 
 
 def test_normalize_config_rejects_weighted_conservation_without_codon_usage_enabled() -> None:
@@ -204,6 +241,33 @@ def test_normalize_config_rejects_weighted_conservation_without_codon_usage_enab
         normalize_config(invalid, schema)
 
 
+def test_normalize_config_rejects_conservation_esm_source_without_esm_scoring() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["conservation"]["enabled"] = True
+    invalid["conservation"]["candidate_source"] = "esm_scores"
+    invalid["scoring"]["enabled"] = True
+    invalid["scoring"]["esm_enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_accepts_conservation_esm_source_without_ranking() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg["conservation"]["enabled"] = True
+    cfg["conservation"]["candidate_source"] = "esm_scores"
+    cfg["ranking"]["enabled"] = False
+    cfg["qc_validation"]["enabled"] = False
+    cfg["scoring"]["enabled"] = True
+    cfg["scoring"]["esm_enabled"] = True
+    cfg["embeddings"]["enabled"] = True
+
+    normalized = normalize_config(cfg, schema)
+    assert normalized["conservation"]["candidate_source"] == "esm_scores"
+
+
 def test_normalize_config_rejects_codon_usage_six_frame_without_orf_harvesting() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
@@ -211,18 +275,6 @@ def test_normalize_config_rejects_codon_usage_six_frame_without_orf_harvesting()
     invalid["codon_usage"]["enabled"] = True
     invalid["conservation"]["codon_usage_basis"] = "six_frame_highconf"
     invalid["orf_harvesting"]["enabled"] = False
-
-    with pytest.raises(ValueError):
-        normalize_config(invalid, schema)
-
-
-def test_normalize_config_rejects_invalid_codon_usage_six_frame_range() -> None:
-    schema = _load_yaml(Path("workflow/config.schema.yaml"))
-    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
-    invalid.setdefault("codon_usage", {})
-    invalid["codon_usage"]["enabled"] = True
-    invalid["codon_usage"]["six_frame_highconf_min_aa"] = 700
-    invalid["codon_usage"]["six_frame_highconf_max_aa"] = 600
 
     with pytest.raises(ValueError):
         normalize_config(invalid, schema)
