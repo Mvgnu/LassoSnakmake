@@ -333,12 +333,94 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
             raise ValueError(
                 "Invalid config: expected 'genotyping.mixed_af_max <= genotyping.fixed_af_min <= 1.0'"
             )
+        mode = str(genotyping_cfg.get("mode", "variants_only")).strip()
+        mode_values = {
+            "variants_only",
+            "consensus_maps",
+            "emit_consensus_contigs",
+            "emit_consensus_gbk",
+            "full",
+        }
+        if mode not in mode_values:
+            raise ValueError(
+                "Invalid config: unsupported 'genotyping.mode' value "
+                f"'{mode}'"
+            )
+        consensus_cfg = genotyping_cfg.get("consensus", {})
+        if isinstance(consensus_cfg, dict):
+            base_policy = str(consensus_cfg.get("base_policy", "strict")).strip()
+            indel_policy = str(consensus_cfg.get("indel_policy", "strict")).strip()
+            if base_policy not in {"strict", "majority", "iupac", "N"}:
+                raise ValueError(
+                    "Invalid config: unsupported 'genotyping.consensus.base_policy' "
+                    f"value '{base_policy}'"
+                )
+            if indel_policy not in {"strict", "majority", "mask"}:
+                raise ValueError(
+                    "Invalid config: unsupported 'genotyping.consensus.indel_policy' "
+                    f"value '{indel_policy}'"
+                )
+        if mode in {"emit_consensus_gbk", "full"}:
+            reference_gbk = genotyping_cfg.get("reference_gbk")
+            if reference_gbk is None or str(reference_gbk).strip() == "":
+                raise ValueError(
+                    "Invalid config: genotyping mode requiring consensus_gbk expects non-empty 'genotyping.reference_gbk'"
+                )
         effects_cfg = genotyping_cfg.get("effects", {})
         if isinstance(effects_cfg, dict) and bool(effects_cfg.get("enabled", False)):
             if not _enabled(config, "genome_ingest", default=False):
                 raise ValueError(
                     "Invalid config: 'genotyping.effects.enabled=true' requires 'genome_ingest.enabled=true'"
                 )
+        if mode == "full" and not _enabled(config, "genome_ingest", default=False):
+            raise ValueError(
+                "Invalid config: 'genotyping.mode=full' requires 'genome_ingest.enabled=true'"
+            )
+
+    baseline_cfg = config.get("genotyping_baseline", {})
+    if isinstance(baseline_cfg, dict) and bool(baseline_cfg.get("enabled", False)):
+        for key in ["samples_tsv", "reference_fna"]:
+            value = baseline_cfg.get(key)
+            if value is None or str(value).strip() == "":
+                raise ValueError(
+                    "Invalid config: 'genotyping_baseline.enabled=true' requires "
+                    f"non-empty 'genotyping_baseline.{key}'"
+                )
+        mixed_min = float(baseline_cfg.get("mixed_af_min", 0.0))
+        mixed_max = float(baseline_cfg.get("mixed_af_max", 0.0))
+        fixed_min = float(baseline_cfg.get("fixed_af_min", 0.0))
+        if mixed_min > mixed_max:
+            raise ValueError(
+                "Invalid config: 'genotyping_baseline.mixed_af_min' must be <= "
+                "'genotyping_baseline.mixed_af_max'"
+            )
+        if not (mixed_max <= fixed_min <= 1.0):
+            raise ValueError(
+                "Invalid config: expected "
+                "'genotyping_baseline.mixed_af_max <= genotyping_baseline.fixed_af_min <= 1.0'"
+            )
+        baseline_snpeff_cfg = baseline_cfg.get("snpeff", {})
+        if isinstance(baseline_snpeff_cfg, dict) and bool(
+            baseline_snpeff_cfg.get("enabled", False)
+        ):
+            reference_gbk = baseline_cfg.get("reference_gbk")
+            if reference_gbk is None or str(reference_gbk).strip() == "":
+                raise ValueError(
+                    "Invalid config: 'genotyping_baseline.snpeff.enabled=true' requires non-empty "
+                    "'genotyping_baseline.reference_gbk'"
+                )
+
+    bench_cfg = config.get("genotyping_bench", {})
+    if isinstance(bench_cfg, dict) and bool(bench_cfg.get("enabled", False)):
+        if not _enabled(config, "genotyping", default=False):
+            raise ValueError(
+                "Invalid config: 'genotyping_bench.enabled=true' requires 'genotyping.enabled=true'"
+            )
+        if not _enabled(config, "genotyping_baseline", default=False):
+            raise ValueError(
+                "Invalid config: 'genotyping_bench.enabled=true' requires "
+                "'genotyping_baseline.enabled=true'"
+            )
 
 
 def _load_yaml(path: Path) -> Any:

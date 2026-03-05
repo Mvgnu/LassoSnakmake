@@ -7,10 +7,12 @@ import pandas as pd
 import pytest
 
 from workflow.scripts.genotyping.coverage_anomalies import build_anomaly_masks
+from workflow.scripts.genotyping.build_consensus_map import build_consensus_map
 from workflow.scripts.genotyping.emit_consensus_contigs import _iupac_code_for_bases, build_consensus_contigs
 from workflow.scripts.genotyping.filter_variants import filter_and_summarize_variants
 from workflow.scripts.genotyping.normalize_samples import normalize_samples
 from workflow.scripts.genotyping.variant_to_proteome import build_variant_effects
+from workflow.scripts.genotyping_bench.compare_variants import compare_variants
 from workflow.scripts.qc.qc_validate import qc_validate
 
 
@@ -35,6 +37,38 @@ def _write_manifest(path: Path) -> None:
             }
         ),
         encoding="utf-8",
+    )
+
+
+def _write_minimal_dataset_and_ranking(dataset_path: Path, ranked_path: Path) -> None:
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "candidate_id": "c1",
+                    "peptide_seq": "MKT",
+                    "genome_id": "g1",
+                    "contig_id": "g1::ctg1",
+                    "strand": "+",
+                    "frame": 0,
+                    "nt_start_core": 0,
+                    "nt_end_core": 9,
+                    "nterm_extension_aa": 0,
+                    "cterm_extension_aa": 0,
+                    "anchor_id": "a1",
+                    "window_up_nt": 9,
+                    "window_down_nt": 9,
+                    "nt_start_window": 0,
+                    "nt_end_window": 12,
+                    "source_locus_id": "loc1",
+                }
+            ]
+        ),
+        dataset_path,
+    )
+    _write_tsv(
+        pd.DataFrame([{"candidate_id": "c1", "candidate_rank": 1, "composite_score": 1.0}]),
+        ranked_path,
     )
 
 
@@ -880,35 +914,7 @@ def test_qc_validation_rejects_out_of_bounds_genotyping_variant(tmp_path: Path) 
     repeat_bed_path = tmp_path / "repeat.bed"
     callable_bed_path = tmp_path / "callable.bed"
 
-    _write_tsv(
-        pd.DataFrame(
-            [
-                {
-                    "candidate_id": "c1",
-                    "peptide_seq": "MKT",
-                    "genome_id": "g1",
-                    "contig_id": "g1::ctg1",
-                    "strand": "+",
-                    "frame": 0,
-                    "nt_start_core": 0,
-                    "nt_end_core": 9,
-                    "nterm_extension_aa": 0,
-                    "cterm_extension_aa": 0,
-                    "anchor_id": "a1",
-                    "window_up_nt": 9,
-                    "window_down_nt": 9,
-                    "nt_start_window": 0,
-                    "nt_end_window": 12,
-                    "source_locus_id": "loc1",
-                }
-            ]
-        ),
-        dataset_path,
-    )
-    _write_tsv(
-        pd.DataFrame([{"candidate_id": "c1", "candidate_rank": 1, "composite_score": 1.0}]),
-        ranked_path,
-    )
+    _write_minimal_dataset_and_ranking(dataset_path, ranked_path)
     _write_tsv(
         pd.DataFrame([{"sample_id": "s1", "fastq_r1": "s1_R1.fastq.gz", "fastq_r2": "s1_R2.fastq.gz"}]),
         genotyping_samples_path,
@@ -1035,6 +1041,122 @@ def test_qc_validation_rejects_out_of_bounds_genotyping_variant(tmp_path: Path) 
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["ok"] is False
     assert any("genotyping variant out of contig bounds" in msg for msg in report["failures"])
+
+
+def test_qc_validation_rejects_invalid_baseline_report_contract(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    _write_manifest(manifest_path)
+    dataset_path = tmp_path / "dataset.tsv"
+    ranked_path = tmp_path / "ranked.tsv"
+    baseline_report_path = tmp_path / "genotyping_baseline_report.json"
+    report_path = tmp_path / "qc_report.json"
+
+    _write_minimal_dataset_and_ranking(dataset_path, ranked_path)
+    baseline_report_path.write_text(
+        json.dumps(
+            {
+                "run_id": "run_1",
+                "config_hash": "a" * 64,
+                "reference_id": "refhash",
+                "samples_n": 1,
+                "per_sample_summary": {
+                    "s1": {
+                        "mapping_rate": 0.95,
+                        "variant_count": 1,
+                        "variant_fixed": 1,
+                        "variant_mixed": 0,
+                        "variant_ambiguous": 0,
+                        "outlier_count": 0,
+                    }
+                },
+                "totals": {
+                    "variant_count_fixed": 1,
+                    "variant_count_mixed": 0,
+                    "variant_count_ambiguous": 0,
+                },
+                # Invalid by JSON contract: warning entries must be strings.
+                "warnings": [123],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    snakemake = SimpleNamespace(
+        input=SimpleNamespace(
+            manifest=str(manifest_path),
+            dataset_tsv=str(dataset_path),
+            ranked_tsv=str(ranked_path),
+            genotyping_baseline_report_json=str(baseline_report_path),
+        ),
+        output=SimpleNamespace(report=str(report_path)),
+        params={"top_n": 25, "conservation_candidate_source": "ranking"},
+        log=[],
+    )
+    qc_validate(snakemake)
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["ok"] is False
+    assert any(
+        "genotyping_baseline_report contract validation failed" in msg
+        for msg in report["failures"]
+    )
+
+
+def test_qc_validation_rejects_invalid_bench_report_contract(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    _write_manifest(manifest_path)
+    dataset_path = tmp_path / "dataset.tsv"
+    ranked_path = tmp_path / "ranked.tsv"
+    bench_report_path = tmp_path / "genotyping_bench_report.json"
+    report_path = tmp_path / "qc_report.json"
+
+    _write_minimal_dataset_and_ranking(dataset_path, ranked_path)
+    bench_report_path.write_text(
+        json.dumps(
+            {
+                "run_id": "run_1",
+                "reference_id": "refhash",
+                "config_hash_authoritative": "a" * 64,
+                "config_hash_baseline": "b" * 64,
+                "variant_metrics": {"jaccard_pass": 0.5},
+                "consensus_metrics": None,
+                "proteome_metrics": None,
+                "top_diffs": [
+                    {
+                        "sample_id": "s1",
+                        "contig_id": "ctg1",
+                        "pos0": 10,
+                        "ref": "A",
+                        "alt": "G",
+                        # Invalid by JSON contract: required key is missing.
+                        "authoritative_call_state": "fixed_alt",
+                        "baseline_call_state": "mixed",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    snakemake = SimpleNamespace(
+        input=SimpleNamespace(
+            manifest=str(manifest_path),
+            dataset_tsv=str(dataset_path),
+            ranked_tsv=str(ranked_path),
+            genotyping_bench_report_json=str(bench_report_path),
+        ),
+        output=SimpleNamespace(report=str(report_path)),
+        params={"top_n": 25, "conservation_candidate_source": "ranking"},
+        log=[],
+    )
+    qc_validate(snakemake)
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["ok"] is False
+    assert any(
+        "genotyping_bench_report contract validation failed" in msg
+        for msg in report["failures"]
+    )
 
 
 def test_iupac_code_mapping_supports_multi_base_sets() -> None:
@@ -1496,3 +1618,175 @@ def test_coverage_anomalies_requires_mapping_qc_baseline_row(tmp_path: Path) -> 
             repeat_depth_ratio=3.0,
             min_callable_depth=8,
         )
+
+
+def test_build_consensus_map_emits_iupac_for_mixed_sites(tmp_path: Path) -> None:
+    variants_tsv = tmp_path / "variants.tsv"
+    pileup_tsv_gz = tmp_path / "pileup.tsv.gz"
+    reference_fna = tmp_path / "reference.fna"
+    samples_tsv = tmp_path / "samples.tsv"
+    repeat_bed = tmp_path / "repeat.bed"
+    callable_bed = tmp_path / "callable.bed"
+    out_consensus_map = tmp_path / "consensus_map.tsv.gz"
+    out_iupac_map = tmp_path / "iupac_map.tsv.gz"
+    out_chain = tmp_path / "consensus.chain"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {"sample_id": "s1", "fastq_r1": "r1.fastq.gz", "fastq_r2": "r2.fastq.gz"},
+            ]
+        ),
+        samples_tsv,
+    )
+    reference_fna.write_text(">ctg1\nAACCA\n", encoding="utf-8")
+    repeat_bed.write_text("", encoding="utf-8")
+    callable_bed.write_text("s1\tctg1\t0\t5\n", encoding="utf-8")
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "v1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 2,
+                    "ref": "C",
+                    "alt": "T",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 30,
+                    "ad_ref": 15,
+                    "ad_alt": 15,
+                    "af": 0.5,
+                    "call_state": "mixed",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                }
+            ]
+        ),
+        variants_tsv,
+    )
+
+    pileup_df = pd.DataFrame(
+        [
+            {
+                "sample_id": "s1",
+                "contig_id": "ctg1",
+                "pos0": idx,
+                "ref_base": base,
+                "dp": 30,
+                "a": 8,
+                "c": 8,
+                "g": 7,
+                "t": 7,
+                "n": 0,
+                "del": 0,
+                "ins": 0,
+                "ins_top_seq": None,
+                "ins_top_count": None,
+            }
+            for idx, base in enumerate("AACCA")
+        ]
+    )
+    with gzip.open(pileup_tsv_gz, "wt", encoding="utf-8") as handle:
+        pileup_df.to_csv(handle, sep="\t", index=False)
+
+    build_consensus_map(
+        variants_tsv=variants_tsv,
+        pileup_by_pos_tsv_gz=pileup_tsv_gz,
+        reference_fna=reference_fna,
+        samples_tsv=samples_tsv,
+        repeat_regions_bed=repeat_bed,
+        callable_regions_bed=callable_bed,
+        out_consensus_map_tsv_gz=out_consensus_map,
+        out_iupac_map_tsv_gz=out_iupac_map,
+        out_consensus_chain=out_chain,
+        base_policy="iupac",
+        indel_policy="strict",
+        fixed_af_min=0.6,
+        mask_ambiguous_with_n=True,
+        indel_mask_window_bp=10,
+    )
+
+    with gzip.open(out_iupac_map, "rt", encoding="utf-8") as handle:
+        iupac = pd.read_csv(handle, sep="\t")
+    row = iupac[(iupac["sample_id"] == "s1") & (iupac["contig_id"] == "ctg1") & (iupac["pos0"] == 2)]
+    assert row.iloc[0]["call_base"] == "Y"
+    assert "identity_with_indels" in out_chain.read_text(encoding="utf-8")
+
+
+def test_genotyping_bench_compare_variants_emits_diff_and_metrics(tmp_path: Path) -> None:
+    authoritative_tsv = tmp_path / "authoritative.tsv"
+    baseline_tsv = tmp_path / "baseline.tsv"
+    diff_tsv = tmp_path / "variant_diff.tsv"
+    metrics_tsv = tmp_path / "variant_metrics.tsv"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "a1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 30,
+                    "ad_ref": 2,
+                    "ad_alt": 28,
+                    "af": 0.93,
+                    "call_state": "fixed_alt",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                }
+            ]
+        ),
+        authoritative_tsv,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "b1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 30,
+                    "ad_ref": 10,
+                    "ad_alt": 20,
+                    "af": 0.67,
+                    "call_state": "mixed",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                }
+            ]
+        ),
+        baseline_tsv,
+    )
+
+    compare_variants(
+        authoritative_variants_tsv=authoritative_tsv,
+        baseline_variants_tsv=baseline_tsv,
+        out_variant_diff_tsv=diff_tsv,
+        out_variant_metrics_tsv=metrics_tsv,
+    )
+
+    diff = pd.read_csv(diff_tsv, sep="\t")
+    assert "state_disagree" in set(diff["diff_tag"].astype(str).tolist())
+    metrics = pd.read_csv(metrics_tsv, sep="\t")
+    metric_names = set(metrics["metric_name"].astype(str).tolist())
+    assert "jaccard_pass" in metric_names
+

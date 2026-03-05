@@ -1,0 +1,17 @@
+name: labrotation-genotyping-baseline
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - python=3.12
+  - biopython>=1.83
+  - numpy>=1.26
+  - pandas>=2.2
+  - pyyaml>=6.0
+  - fastp
+  - bwa
+  - bowtie2
+  - samtools
+  - bcftools
+  - prodigal

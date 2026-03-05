@@ -29,6 +29,13 @@ def conservation_weighted_codon_usage_enabled() -> bool:
     return str(conservation_cfg.get("shuffle_mode", "within_aa_permutation")) == "weighted_synonymous_replacement"
 
 
+def genotyping_mode() -> str:
+    genotyping_cfg = config.get("genotyping", {})
+    if not isinstance(genotyping_cfg, dict):
+        return "variants_only"
+    return str(genotyping_cfg.get("mode", "variants_only")).strip()
+
+
 INPUT_DIR = config.get("input_dir", "input")
 OUTPUT_DIR = config.get("output_dir", "output")
 
@@ -55,6 +62,10 @@ include: "workflow/rules/pipeline_core.smk"
 
 if domain_enabled("genotyping", False):
     include: "workflow/rules/genotyping.smk"
+if domain_enabled("genotyping_baseline", False):
+    include: "workflow/rules/genotyping_baseline.smk"
+if domain_enabled("genotyping_bench", False):
+    include: "workflow/rules/genotyping_bench.smk"
 
 if domain_enabled("genome_ingest", True):
     include: "workflow/rules/genome_ingest.smk"
@@ -101,6 +112,29 @@ def all_targets() -> list[str]:
 
     if domain_enabled("genotyping", False):
         targets.append(f"{OUTPUT_DIR}/genotyping/summary/genotyping_report.json")
+        targets.append(f"{OUTPUT_DIR}/genotyping/evidence/pileup_by_pos.tsv.gz")
+        targets.append(f"{OUTPUT_DIR}/genotyping/evidence/pileup_summary.tsv")
+        mode = genotyping_mode()
+        if mode in {"consensus_maps", "emit_consensus_contigs", "emit_consensus_gbk", "full"}:
+            targets.append(f"{OUTPUT_DIR}/genotyping/consensus/consensus_map.tsv.gz")
+            targets.append(f"{OUTPUT_DIR}/genotyping/consensus/iupac_map.tsv.gz")
+            targets.append(f"{OUTPUT_DIR}/genotyping/consensus/consensus.chain")
+        if mode in {"emit_consensus_contigs", "emit_consensus_gbk", "full"}:
+            targets.append(f"{OUTPUT_DIR}/genotyping/consensus/contigs.fna")
+            targets.append(f"{OUTPUT_DIR}/genotyping/consensus/contigs.tsv")
+        if mode in {"emit_consensus_gbk", "full"}:
+            targets.append(f"{OUTPUT_DIR}/genotyping/consensus/consensus.gbk")
+        if mode == "full" or bool(config.get("genotyping", {}).get("effects", {}).get("enabled", False)):
+            targets.append(f"{OUTPUT_DIR}/genotyping/effects/variant_effects.tsv")
+    if domain_enabled("genotyping_baseline", False):
+        targets.append(f"{OUTPUT_DIR}/genotyping_baseline/summary/genotyping_baseline_report.json")
+        if bool(config.get("genotyping_baseline", {}).get("consensus", {}).get("enabled", False)):
+            targets.append(f"{OUTPUT_DIR}/genotyping_baseline/consensus/consensus.fna")
+            targets.append(f"{OUTPUT_DIR}/genotyping_baseline/consensus/consensus.chain")
+            targets.append(f"{OUTPUT_DIR}/genotyping_baseline/consensus/contigs.fna")
+            targets.append(f"{OUTPUT_DIR}/genotyping_baseline/consensus/contigs.tsv")
+    if domain_enabled("genotyping_bench", False):
+        targets.append(f"{OUTPUT_DIR}/genotyping_bench/summary/genotyping_bench_report.json")
     if domain_enabled("orf_harvesting", True):
         targets.append(f"{OUTPUT_DIR}/orfs/orf_summary.tsv")
         targets.append(f"{OUTPUT_DIR}/orfs/interesting_orfs.tsv")

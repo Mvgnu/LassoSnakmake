@@ -29,30 +29,37 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 ## What This Pipeline Is
 - End-to-end, config-gated Snakemake workflow for reproducible candidate discovery and validation.
 - Enumerates 6-frame ORFs beyond CDS, maps peptides back to genomic coordinates, ranks candidates, and evaluates conservation with empirical null models.
-- Supports an optional read-based genotyping truth layer (QC->mapping->variants->outliers) with optional consensus and protein-effect seams.
+- Supports optional genotyping branches:
+  - authoritative policy-owned branch (`genotyping`)
+  - usual-toolchain baseline branch (`genotyping_baseline`)
+  - comparison harness (`genotyping_bench`).
 - Enforces typed contracts, provenance manifests, and QC assertions to prevent silent drift.
 
 ## Core Domains (Execution Spine)
 1. `pipeline_core`: config normalization + manifest/provenance
 2. `contracts`: shared schemas/validators/ID+coordinate conventions
-3. `genotyping` (optional): read-based bacterial genotyping truth layer + outlier tracking
-4. `genome_ingest`: canonical contig FASTA + contig metadata TSV + canonical CDS metadata TSV (`output/genomes/cds.tsv`)
-5. `orf_harvesting`: 6-frame ORFs + SQLite index + peptide recurrence + ORF summary/report artifacts
-6. `peptide_mapping`: AA -> ORF/DNA occurrences + windows
-7. `dataset`: stable candidate set from lab anchors/motifs
-8. `embeddings`: deterministic embedding tensor + metadata
-9. `scoring`: HMM/rules/ESM modality scores (with optional deterministic HMM profile build from dataset candidates or external FASTA)
-10. `ranking`: deterministic merged ranking with tie-breaks
-11. `conservation`: recurrence/identity + codon-shuffle empirical nulls
-12. `qc_validation`: cross-domain contract and consistency checks
-13. `reporting`: human-readable report bundle
+3. `genotyping` (optional): authoritative read-based truth layer with BAM evidence, explicit decision states, and optional consensus maps/contigs/GBK/proteome seams
+4. `genotyping_baseline` (optional): baseline branch using `bcftools` + `setGT` + `bcftools consensus`, optional Prodigal/snpEff seams
+5. `genotyping_bench` (optional): concordance and diff harness between authoritative and baseline genotyping outputs
+6. `genome_ingest`: canonical contig FASTA + contig metadata TSV + canonical CDS metadata TSV (`output/genomes/cds.tsv`)
+7. `orf_harvesting`: 6-frame ORFs + SQLite index + peptide recurrence + ORF summary/report artifacts
+8. `peptide_mapping`: AA -> ORF/DNA occurrences + windows
+9. `dataset`: stable candidate set from lab anchors/motifs
+10. `embeddings`: deterministic embedding tensor + metadata
+11. `scoring`: HMM/rules/ESM modality scores (with optional deterministic HMM profile build from dataset candidates or external FASTA)
+12. `ranking`: deterministic merged ranking with tie-breaks
+13. `conservation`: recurrence/identity + codon-shuffle empirical nulls
+14. `qc_validation`: cross-domain contract and consistency checks
+15. `reporting`: human-readable report bundle
 
 ## Optional Domains
 - `conservation_frameaware`: translated survival+identity metrics on occurrence frames
 - `probe_validation`: stochastic positive-vs-decoy probe checks
 - `evaluation_holdout`: leave-one-accession-out holdout benchmark with deterministic optional hit clustering
 - `codon_usage`: organism-derived codon usage profiles for weighted conservation nulls
-- `genotyping`: read-level sample manifest/QC/mapping/variants/outliers, optional consensus and variant effects
+- `genotyping`: authoritative branch with BAM pileup evidence + policy-owned consensus decisions
+- `genotyping_baseline`: usual-toolchain branch for comparable consensus/effect outputs
+- `genotyping_bench`: comparison harness for variant/consensus/proteome concordance metrics
 
 ## Non-Negotiable Invariants
 - Config gating must not break DAG resolution.
@@ -69,6 +76,8 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 - `workflow/envs/core.yaml`: baseline pipeline Python stack for non-embedding domains.
 - `workflow/envs/embeddings.yaml`: torch + transformers stack for embeddings/probe/ESM scoring + QC with embedding checks.
 - `workflow/envs/genotyping.yaml`: genotyping toolchain (`fastp`, `bwa`/`bowtie2`, `samtools`, `bcftools`) plus Python stack.
+- `workflow/envs/genotyping_baseline.yaml`: baseline-branch toolchain env (`bcftools`, consensus helpers, optional Prodigal/snpEff).
+- `workflow/envs/genotyping_bench.yaml`: comparison harness env for deterministic concordance/diff jobs.
 - When `embeddings.enabled=true`, manifest capture fails fast if required HF stack deps (`torch`, `transformers`, `huggingface_hub`) are unavailable.
 
 ## Conservation Null Modes
@@ -111,32 +120,29 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
   - `evaluation_holdout.cluster_hits=true`
 
 ## Genotyping Notes
-- Enabled with `genotyping.enabled=true`.
-- Uses established tools through deterministic wrappers:
-  - `fastp` (raw QC/filtering)
-  - `bwa` or `bowtie2` (mapping)
-  - `samtools` (post-map QC/depth)
-  - `bcftools` (haploid calling + normalization)
-- Reproducible env definition for this domain:
-  - `workflow/envs/genotyping.yaml` (used by genotyping rules with `--use-conda`)
-- Pairing source of truth is `samples.tsv` (`fastq_r1`/`fastq_r2`), not `/1` `/2` suffix parsing.
-- Designed as a truth layer with explicit uncertainty states:
-  - `call_state in {fixed_alt, mixed, ambiguous}`
-  - default AF thresholds:
-    - `fixed_alt` if `af > 0.6`
-    - `mixed` if `0.4 <= af <= 0.6`
-    - otherwise `ambiguous`
-- Outliers are explicit artifacts, not implicit assumptions:
-  - mapping/unmapped anomalies, repeat-heavy regions, mixed-population signals
-- Optional consensus mode can emit contigs in genome_ingest contract shape for downstream ORF reuse.
-  - Responsibility boundary:
-    - `filter_variants.py` is the authoritative decision layer for conflicts/call states/filters.
-    - `emit_consensus_contigs.py` is projection-only and rejects overlapping pass variants instead of resolving them silently.
-  - When `genotyping.mode=emit_consensus_contigs`, genome_ingest uses those consensus contigs as canonical `output/genomes/contigs.*`.
-  - `genotyping.consensus.policy=iupac` emits one consensus genome per sample with mixed-site ambiguity encoded via IUPAC codes.
-  - `genotyping.consensus.mask_ambiguous_with_n=true` enforces `N` masking for ambiguous calls.
-- Optional variant-to-proteome effects output is contractized (`variant_effects.tsv`).
-  - Effects projection consumes canonical ingest outputs (`output/genomes/cds.tsv`, `output/genomes/contigs.fna`) rather than reparsing GBK.
+- `genotyping` authoritative branch:
+  - Enabled with `genotyping.enabled=true`.
+  - Tooling: `fastp`, `bwa|bowtie2`, `samtools`, `bcftools`.
+  - Adds explicit BAM evidence exports (`pileup_by_pos.tsv.gz`, `pileup_summary.tsv`) before final call decisions.
+  - Final policy-owned site decisions remain in `filter_variants.py` (`call_state`, `filter_status`, conflicts, outliers).
+  - Optional consensus modes:
+    - `variants_only`
+    - `consensus_maps`
+    - `emit_consensus_contigs`
+    - `emit_consensus_gbk`
+    - `full`
+  - Supports explicit base/indel policies:
+    - `genotyping.consensus.base_policy`
+    - `genotyping.consensus.indel_policy`
+    - `genotyping.consensus.indel_mask_window_bp`.
+- `genotyping_baseline` branch:
+  - Enabled with `genotyping_baseline.enabled=true`.
+  - Uses usual baseline chain: `bcftools mpileup/call/norm` -> `+setGT` -> `bcftools consensus`.
+  - Optional baseline seams: Prodigal and snpEff.
+- `genotyping_bench` branch:
+  - Enabled with `genotyping_bench.enabled=true`.
+  - Compares authoritative vs baseline variants first, then optional consensus/proteome diffs.
+  - Emits deterministic `variant_diff.tsv`, `variant_metrics.tsv`, and `genotyping_bench_report.json`.
 
 ## Quick Verification
 - Canonical command wrappers (repo root):

@@ -77,7 +77,7 @@ ranking:
 
 genotyping:
   enabled: false
-  mode: "variants_only"  # variants_only | emit_consensus_contigs
+  mode: "variants_only"  # variants_only | consensus_maps | emit_consensus_contigs | emit_consensus_gbk | full
   samples_tsv: "input/genotyping/samples.tsv"
   reference_fna: "input/genotyping/reference.fna"
   reference_gbk: null
@@ -98,8 +98,10 @@ genotyping:
   large_gap_threshold: 0.1
   mixed_variant_fraction_warn: 0.1
   consensus:
-    policy: "strict"  # strict | majority | iupac | N
+    base_policy: "strict"  # strict | majority | iupac | N
+    indel_policy: "strict"  # strict | majority | mask
     mask_ambiguous_with_n: true
+    indel_mask_window_bp: 10
   effects:
     enabled: false
     scope: "cds"  # cds | six_frame | both
@@ -110,6 +112,51 @@ genotyping:
     bowtie2_build: "bowtie2-build"
     samtools: "samtools"
     bcftools: "bcftools"
+
+genotyping_baseline:
+  enabled: false
+  samples_tsv: "input/genotyping/samples.tsv"
+  reference_fna: "input/genotyping/reference.fna"
+  reference_gbk: null
+  mapper: "bwa"  # bwa | bowtie2
+  ploidy: 1
+  threads: 1
+  min_baseq: 20
+  min_mapq: 20
+  min_variant_qual: 20.0
+  min_variant_depth: 10
+  fixed_af_min: 0.6
+  mixed_af_min: 0.4
+  mixed_af_max: 0.6
+  repeat_window_nt: 200
+  repeat_depth_ratio: 3.0
+  low_mapping_rate_threshold: 0.8
+  high_unmapped_rate_threshold: 0.2
+  large_gap_threshold: 0.1
+  mixed_variant_fraction_warn: 0.1
+  consensus:
+    enabled: false
+    iupac_enabled: true
+  prodigal:
+    enabled: false
+  snpeff:
+    enabled: false
+  tools:
+    fastp: "fastp"
+    bwa: "bwa"
+    bowtie2: "bowtie2"
+    bowtie2_build: "bowtie2-build"
+    samtools: "samtools"
+    bcftools: "bcftools"
+    bgzip: "bgzip"
+    tabix: "tabix"
+    prodigal: "prodigal"
+    snpeff: "snpEff"
+
+genotyping_bench:
+  enabled: false
+  compare_consensus: false
+  compare_proteome: false
 
 codon_usage:
   enabled: true

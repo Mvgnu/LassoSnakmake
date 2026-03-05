@@ -81,12 +81,16 @@ def filter_and_summarize_variants(
     high_unmapped_rate_threshold: float,
     large_gap_threshold: float,
     mixed_variant_fraction_warn: float,
+    pileup_summary_tsv: Path | None = None,
 ) -> None:
     mapping_qc = pd.read_csv(mapping_qc_tsv, sep="\t")
     validate_genotyping_mapping_qc_tsv(mapping_qc)
     coverage_summary = pd.read_csv(coverage_summary_tsv, sep="\t")
     validate_genotyping_coverage_summary_tsv(coverage_summary)
     raw_variants = pd.read_csv(raw_variants_tsv, sep="\t")
+    pileup_summary = None
+    if pileup_summary_tsv is not None and Path(pileup_summary_tsv).exists():
+        pileup_summary = pd.read_csv(pileup_summary_tsv, sep="\t")
     repeat_intervals = parse_sample_bed_intervals(repeat_regions_bed)
     callable_intervals = parse_sample_bed_intervals(callable_regions_bed)
 
@@ -424,6 +428,20 @@ def filter_and_summarize_variants(
         )
         if not outliers.empty
         else [],
+        "evidence_summary": {
+            "pileup_positions_n": int(pileup_summary["positions_n"].astype(int).sum())
+            if pileup_summary is not None and not pileup_summary.empty
+            else 0,
+            "pileup_mean_dp": float(pileup_summary["mean_dp"].astype(float).mean())
+            if pileup_summary is not None and not pileup_summary.empty
+            else 0.0,
+            "pileup_ins_events_n": int(pileup_summary["ins_events_n"].astype(int).sum())
+            if pileup_summary is not None and not pileup_summary.empty
+            else 0,
+            "pileup_del_events_n": int(pileup_summary["del_events_n"].astype(int).sum())
+            if pileup_summary is not None and not pileup_summary.empty
+            else 0,
+        },
     }
     validate_genotyping_report(report)
 
@@ -440,6 +458,9 @@ if "snakemake" in globals():
         raw_variants_tsv=Path(snakemake.input.raw_variants_tsv),
         mapping_qc_tsv=Path(snakemake.input.mapping_qc_tsv),
         coverage_summary_tsv=Path(snakemake.input.coverage_summary_tsv),
+        pileup_summary_tsv=Path(snakemake.input.pileup_summary_tsv)
+        if getattr(snakemake.input, "pileup_summary_tsv", None)
+        else None,
         repeat_regions_bed=Path(snakemake.input.repeat_regions_bed),
         callable_regions_bed=Path(snakemake.input.callable_regions_bed),
         out_variants_tsv=Path(snakemake.output.variants_tsv),

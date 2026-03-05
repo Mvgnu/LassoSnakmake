@@ -1,11 +1,9 @@
-
-from pathlib import Path
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
 from Bio.Seq import Seq
-
 from workflow.contracts.codons import codon_maps_for_table
 from workflow.scripts.conservation.check_conservation import (
     _synonymous_shuffle_mode,
@@ -152,8 +150,24 @@ def test_conservation_deterministic_with_seed(tmp_path: Path) -> None:
 
     _write_fasta(contigs_fna, [("g1::c1", "ATGGCTGAA"), ("g2::c1", "ATGGCCGAA")])
 
-    run_conservation(ranked_path, occurrences_path, contigs_fna, out1, shuffle_iterations=20, top_n=10, seed=42)
-    run_conservation(ranked_path, occurrences_path, contigs_fna, out2, shuffle_iterations=20, top_n=10, seed=42)
+    run_conservation(
+        ranked_path,
+        occurrences_path,
+        contigs_fna,
+        out1,
+        shuffle_iterations=20,
+        top_n=10,
+        seed=42,
+    )
+    run_conservation(
+        ranked_path,
+        occurrences_path,
+        contigs_fna,
+        out2,
+        shuffle_iterations=20,
+        top_n=10,
+        seed=42,
+    )
 
     df1 = pd.read_csv(out1, sep="\t")
     df2 = pd.read_csv(out2, sep="\t")
@@ -202,7 +216,15 @@ def test_conservation_rejects_unknown_contig_id(tmp_path: Path) -> None:
     import pytest
 
     with pytest.raises(KeyError):
-        run_conservation(ranked_path, occurrences_path, contigs_fna, out_tsv, shuffle_iterations=5, top_n=5, seed=42)
+        run_conservation(
+            ranked_path,
+            occurrences_path,
+            contigs_fna,
+            out_tsv,
+            shuffle_iterations=5,
+            top_n=5,
+            seed=42,
+        )
 
 
 def test_conservation_rejects_unknown_shuffle_mode(tmp_path: Path) -> None:
@@ -331,7 +353,9 @@ def test_weighted_conservation_uses_per_genome_profiles(tmp_path: Path) -> None:
             },
         },
     }
-    codon_usage_json.write_text(json.dumps(codon_usage_payload, sort_keys=True), encoding="utf-8")
+    codon_usage_json.write_text(
+        json.dumps(codon_usage_payload, sort_keys=True), encoding="utf-8"
+    )
 
     run_conservation(
         ranked_path,

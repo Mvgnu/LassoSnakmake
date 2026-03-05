@@ -344,3 +344,74 @@ def validate_genotyping_report(payload: dict[str, object]) -> None:
     for value in warnings:
         if not isinstance(value, str):
             raise ValueError("genotyping_report.warnings entries must be strings")
+    evidence_summary = payload.get("evidence_summary")
+    if evidence_summary is not None:
+        if not isinstance(evidence_summary, dict):
+            raise ValueError("genotyping_report.evidence_summary must be dict when present")
+        required_summary = {
+            "pileup_positions_n",
+            "pileup_mean_dp",
+            "pileup_ins_events_n",
+            "pileup_del_events_n",
+        }
+        missing_summary = sorted(required_summary - set(evidence_summary.keys()))
+        if missing_summary:
+            raise ValueError(
+                "genotyping_report.evidence_summary missing required keys: "
+                f"{missing_summary}"
+            )
+        int_keys = ["pileup_positions_n", "pileup_ins_events_n", "pileup_del_events_n"]
+        for key in int_keys:
+            value = evidence_summary[key]
+            if not isinstance(value, int) or value < 0:
+                raise ValueError(
+                    f"genotyping_report.evidence_summary.{key} must be int >= 0"
+                )
+        mean_dp = evidence_summary["pileup_mean_dp"]
+        if not _is_numeric(mean_dp) or float(mean_dp) < 0.0:
+            raise ValueError(
+                "genotyping_report.evidence_summary.pileup_mean_dp must be numeric and >= 0"
+            )
+
+
+def validate_genotyping_bench_report(payload: dict[str, object]) -> None:
+    required = {
+        "run_id",
+        "reference_id",
+        "config_hash_authoritative",
+        "config_hash_baseline",
+        "variant_metrics",
+        "consensus_metrics",
+        "proteome_metrics",
+        "top_diffs",
+    }
+    missing = sorted(required - set(payload.keys()))
+    if missing:
+        raise ValueError(f"genotyping_bench_report missing required keys: {missing}")
+    for key in ["run_id", "reference_id", "config_hash_authoritative", "config_hash_baseline"]:
+        value = payload[key]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"genotyping_bench_report.{key} must be non-empty string")
+    variant_metrics = payload["variant_metrics"]
+    if not isinstance(variant_metrics, dict):
+        raise ValueError("genotyping_bench_report.variant_metrics must be dict")
+    for key, value in variant_metrics.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("genotyping_bench_report.variant_metrics keys must be non-empty strings")
+        if not _is_numeric(value):
+            raise ValueError("genotyping_bench_report.variant_metrics values must be numeric")
+    for key in ["consensus_metrics", "proteome_metrics"]:
+        value = payload[key]
+        if value is not None and not isinstance(value, dict):
+            raise ValueError(f"genotyping_bench_report.{key} must be dict or null")
+    top_diffs = payload["top_diffs"]
+    if not isinstance(top_diffs, list):
+        raise ValueError("genotyping_bench_report.top_diffs must be list")
+    for entry in top_diffs:
+        if not isinstance(entry, dict):
+            raise ValueError("genotyping_bench_report.top_diffs entries must be dict")
+        for key in ["sample_id", "contig_id", "pos0", "ref", "alt", "diff_tag"]:
+            if key not in entry:
+                raise ValueError(
+                    f"genotyping_bench_report.top_diffs entry missing required key '{key}'"
+                )

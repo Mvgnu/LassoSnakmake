@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 from pathlib import Path
 import sys
@@ -14,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from workflow.contracts.tsv import validate_contigs_tsv, validate_genotyping_samples_tsv, validate_genotyping_variants_tsv
+from workflow.contracts.tsv import validate_genotyping_consensus_map_tsv
 from workflow.scripts.genotyping.common import write_tsv
 
 
@@ -102,6 +104,80 @@ def _assert_no_overlapping_pass_variants(variants: pd.DataFrame) -> None:
             prev_variant_id = variant_id
             prev_ref = str(row.ref)
             prev_is_single_base_snp = bool(row.is_single_base_snp)
+
+
+def _build_consensus_sequence_from_map(map_df: pd.DataFrame) -> str:
+    if map_df.empty:
+        return ""
+    seq_parts: list[str] = []
+    skip_until = -1
+    for row in map_df.itertuples(index=False):
+        pos0 = int(row.pos0)
+        if pos0 < skip_until:
+            continue
+        base = str(row.call_base).upper()
+        if len(base) != 1:
+            raise ValueError(f"Invalid call_base length in consensus_map at pos0={pos0}")
+        seq_parts.append(base)
+        if bool(row.call_ins):
+            ins_seq = "" if pd.isna(row.call_ins_seq) else str(row.call_ins_seq).upper()
+            if ins_seq:
+                seq_parts.append(ins_seq)
+        if bool(row.call_del):
+            del_len = int(row.call_del_len)
+            if del_len < 1:
+                raise ValueError(f"call_del_len must be >= 1 when call_del=true at pos0={pos0}")
+            skip_until = pos0 + del_len + 1
+    return "".join(seq_parts)
+
+
+def build_consensus_contigs_from_map(
+    consensus_map_tsv_gz: Path,
+    samples_tsv: Path,
+    out_contigs_fna: Path,
+    out_contigs_tsv: Path,
+) -> None:
+    with gzip.open(consensus_map_tsv_gz, "rt", encoding="utf-8") as handle:
+        consensus_map = pd.read_csv(handle, sep="\t")
+    validate_genotyping_consensus_map_tsv(consensus_map)
+    samples = pd.read_csv(samples_tsv, sep="\t")
+    validate_genotyping_samples_tsv(samples[["sample_id", "fastq_r1", "fastq_r2"]])
+
+    records: list[SeqRecord] = []
+    rows: list[dict[str, object]] = []
+    sample_ids = sorted(samples["sample_id"].astype(str).tolist())
+    for sample_id in sample_ids:
+        sample_map = consensus_map[consensus_map["sample_id"].astype(str) == sample_id].copy()
+        if sample_map.empty:
+            raise ValueError(f"consensus_map has no rows for sample_id '{sample_id}'")
+        for contig_id, contig_map in sample_map.groupby("contig_id", sort=True):
+            contig_df = contig_map.sort_values(["pos0"], kind="mergesort")
+            sequence = _build_consensus_sequence_from_map(contig_df)
+            output_contig_id = f"{sample_id}::{contig_id}"
+            records.append(
+                SeqRecord(
+                    Seq(sequence),
+                    id=output_contig_id,
+                    description=f"genome_id={sample_id}",
+                )
+            )
+            rows.append(
+                {
+                    "genome_id": sample_id,
+                    "contig_id": output_contig_id,
+                    "contig_len_nt": len(sequence),
+                    "source_path": str(out_contigs_fna),
+                    "contig_sha256": _sha256(sequence),
+                }
+            )
+
+    records = sorted(records, key=lambda record: record.id)
+    contigs_df = pd.DataFrame(rows).sort_values(["contig_id"], kind="mergesort")
+    validate_contigs_tsv(contigs_df)
+    out_contigs_fna.parent.mkdir(parents=True, exist_ok=True)
+    with out_contigs_fna.open("w", encoding="utf-8") as handle:
+        SeqIO.write(records, handle, "fasta")
+    write_tsv(contigs_df, out_contigs_tsv)
 
 
 def build_consensus_contigs(
@@ -247,13 +323,24 @@ def build_consensus_contigs(
 if "snakemake" in globals():
     if snakemake.log:
         sys.stderr = sys.stdout = open(snakemake.log[0], "w", encoding="utf-8")
-    build_consensus_contigs(
-        variants_tsv=Path(snakemake.input.variants_tsv),
-        reference_fna=Path(snakemake.input.reference_fna),
-        samples_tsv=Path(snakemake.input.samples_tsv),
-        out_contigs_fna=Path(snakemake.output.contigs_fna),
-        out_contigs_tsv=Path(snakemake.output.contigs_tsv),
-        policy=str(snakemake.params.policy),
-        mask_ambiguous_with_n=bool(snakemake.params.mask_ambiguous_with_n),
-        majority_alt_min_af=float(snakemake.params.majority_alt_min_af),
-    )
+    consensus_map_input = getattr(snakemake.input, "consensus_map_tsv_gz", [])
+    if isinstance(consensus_map_input, (list, tuple)):
+        consensus_map_input = consensus_map_input[0] if consensus_map_input else None
+    if consensus_map_input:
+        build_consensus_contigs_from_map(
+            consensus_map_tsv_gz=Path(str(consensus_map_input)),
+            samples_tsv=Path(snakemake.input.samples_tsv),
+            out_contigs_fna=Path(snakemake.output.contigs_fna),
+            out_contigs_tsv=Path(snakemake.output.contigs_tsv),
+        )
+    else:
+        build_consensus_contigs(
+            variants_tsv=Path(snakemake.input.variants_tsv),
+            reference_fna=Path(snakemake.input.reference_fna),
+            samples_tsv=Path(snakemake.input.samples_tsv),
+            out_contigs_fna=Path(snakemake.output.contigs_fna),
+            out_contigs_tsv=Path(snakemake.output.contigs_tsv),
+            policy=str(snakemake.params.policy),
+            mask_ambiguous_with_n=bool(snakemake.params.mask_ambiguous_with_n),
+            majority_alt_min_af=float(snakemake.params.majority_alt_min_af),
+        )

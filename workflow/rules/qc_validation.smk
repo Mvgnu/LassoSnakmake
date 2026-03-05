@@ -64,6 +64,22 @@ rule qc_validate:
         genotyping_coverage_summary_tsv=lambda wc: f"{OUTPUT_DIR}/genotyping/qc/coverage_summary.tsv"
         if config.get("genotyping", {}).get("enabled", False)
         else [],
+        genotyping_pileup_by_pos_tsv=lambda wc: f"{OUTPUT_DIR}/genotyping/evidence/pileup_by_pos.tsv.gz"
+        if config.get("genotyping", {}).get("enabled", False)
+        else [],
+        genotyping_pileup_summary_tsv=lambda wc: f"{OUTPUT_DIR}/genotyping/evidence/pileup_summary.tsv"
+        if config.get("genotyping", {}).get("enabled", False)
+        else [],
+        genotyping_consensus_map_tsv=lambda wc: f"{OUTPUT_DIR}/genotyping/consensus/consensus_map.tsv.gz"
+        if config.get("genotyping", {}).get("enabled", False)
+        and str(config.get("genotyping", {}).get("mode", "variants_only"))
+        in {"consensus_maps", "emit_consensus_contigs", "emit_consensus_gbk", "full"}
+        else [],
+        genotyping_iupac_map_tsv=lambda wc: f"{OUTPUT_DIR}/genotyping/consensus/iupac_map.tsv.gz"
+        if config.get("genotyping", {}).get("enabled", False)
+        and str(config.get("genotyping", {}).get("mode", "variants_only"))
+        in {"consensus_maps", "emit_consensus_contigs", "emit_consensus_gbk", "full"}
+        else [],
         genotyping_repeat_regions_bed=lambda wc: f"{OUTPUT_DIR}/genotyping/qc/repeat_regions.bed"
         if config.get("genotyping", {}).get("enabled", False)
         else [],
@@ -78,6 +94,21 @@ rule qc_validate:
         else [],
         genotyping_report_json=lambda wc: f"{OUTPUT_DIR}/genotyping/summary/genotyping_report.json"
         if config.get("genotyping", {}).get("enabled", False)
+        else [],
+        genotyping_baseline_variants_tsv=lambda wc: f"{OUTPUT_DIR}/genotyping_baseline/variants/variants.tsv"
+        if config.get("genotyping_baseline", {}).get("enabled", False)
+        else [],
+        genotyping_baseline_report_json=lambda wc: f"{OUTPUT_DIR}/genotyping_baseline/summary/genotyping_baseline_report.json"
+        if config.get("genotyping_baseline", {}).get("enabled", False)
+        else [],
+        genotyping_bench_variant_diff_tsv=lambda wc: f"{OUTPUT_DIR}/genotyping_bench/diff/variant_diff.tsv"
+        if config.get("genotyping_bench", {}).get("enabled", False)
+        else [],
+        genotyping_bench_variant_metrics_tsv=lambda wc: f"{OUTPUT_DIR}/genotyping_bench/metrics/variant_metrics.tsv"
+        if config.get("genotyping_bench", {}).get("enabled", False)
+        else [],
+        genotyping_bench_report_json=lambda wc: f"{OUTPUT_DIR}/genotyping_bench/summary/genotyping_bench_report.json"
+        if config.get("genotyping_bench", {}).get("enabled", False)
         else [],
     output:
         report=f"{OUTPUT_DIR}/qc/qc_report.json",

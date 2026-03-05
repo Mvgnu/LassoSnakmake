@@ -323,7 +323,49 @@ def test_normalize_config_rejects_removed_split_haplotype_consensus_policy() -> 
     cfg = _load_yaml(Path("tests/config.smoke.yaml"))
     cfg.setdefault("genotyping", {})
     cfg["genotyping"]["enabled"] = True
-    cfg["genotyping"]["consensus"] = {"policy": "split_haplotypes", "mask_ambiguous_with_n": True}
+    cfg["genotyping"]["consensus"] = {"base_policy": "split_haplotypes", "mask_ambiguous_with_n": True}
 
     with pytest.raises(ValueError):
         normalize_config(cfg, schema)
+
+
+def test_normalize_config_rejects_genotyping_emit_consensus_gbk_without_reference_gbk() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg.setdefault("genotyping", {})
+    cfg["genotyping"]["enabled"] = True
+    cfg["genotyping"]["mode"] = "emit_consensus_gbk"
+    cfg["genotyping"]["reference_gbk"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(cfg, schema)
+
+
+def test_normalize_config_rejects_genotyping_bench_without_baseline_enabled() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg.setdefault("genotyping", {})
+    cfg["genotyping"]["enabled"] = True
+    cfg.setdefault("genotyping_baseline", {})
+    cfg["genotyping_baseline"]["enabled"] = False
+    cfg["genotyping_bench"] = {"enabled": True}
+
+    with pytest.raises(ValueError):
+        normalize_config(cfg, schema)
+
+
+def test_normalize_config_accepts_genotyping_bench_with_required_domains() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg.setdefault("genotyping", {})
+    cfg["genotyping"]["enabled"] = True
+    cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg.setdefault("genotyping_baseline", {})
+    cfg["genotyping_baseline"]["enabled"] = True
+    cfg["genotyping_baseline"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping_baseline"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg["genotyping_bench"] = {"enabled": True, "compare_consensus": False, "compare_proteome": False}
+
+    normalized = normalize_config(cfg, schema)
+    assert normalized["genotyping_bench"]["enabled"] is True

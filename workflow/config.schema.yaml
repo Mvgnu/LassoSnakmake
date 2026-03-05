@@ -260,7 +260,7 @@ properties:
       mode:
         type: str
         default: "variants_only"
-        enum: ["variants_only", "emit_consensus_contigs"]
+        enum: ["variants_only", "consensus_maps", "emit_consensus_contigs", "emit_consensus_gbk", "full"]
       samples_tsv:
         type: str
         default: "input/genotyping/samples.tsv"
@@ -337,13 +337,21 @@ properties:
         type: dict
         default: {}
         properties:
-          policy:
+          base_policy:
             type: str
             default: "strict"
             enum: ["strict", "majority", "iupac", "N"]
+          indel_policy:
+            type: str
+            default: "strict"
+            enum: ["strict", "majority", "mask"]
           mask_ambiguous_with_n:
             type: bool
             default: true
+          indel_mask_window_bp:
+            type: int
+            default: 10
+            minimum: 0
       effects:
         type: dict
         default: {}
@@ -377,6 +385,158 @@ properties:
           bcftools:
             type: str
             default: "bcftools"
+
+  genotyping_baseline:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: false
+      samples_tsv:
+        type: str
+        default: "input/genotyping/samples.tsv"
+      reference_fna:
+        type: str
+        default: "input/genotyping/reference.fna"
+      reference_gbk:
+        type: [str, "null"]
+        default: null
+      mapper:
+        type: str
+        default: "bwa"
+        enum: ["bwa", "bowtie2"]
+      ploidy:
+        type: int
+        default: 1
+        minimum: 1
+      threads:
+        type: int
+        default: 1
+        minimum: 1
+      min_baseq:
+        type: int
+        default: 20
+        minimum: 0
+      min_mapq:
+        type: int
+        default: 20
+        minimum: 0
+      min_variant_qual:
+        type: float
+        default: 20.0
+      min_variant_depth:
+        type: int
+        default: 10
+        minimum: 1
+      fixed_af_min:
+        type: float
+        default: 0.6
+        minimum: 0.0
+      mixed_af_min:
+        type: float
+        default: 0.4
+        minimum: 0.0
+      mixed_af_max:
+        type: float
+        default: 0.6
+        minimum: 0.0
+      repeat_window_nt:
+        type: int
+        default: 200
+        minimum: 1
+      repeat_depth_ratio:
+        type: float
+        default: 3.0
+        minimum: 1.0
+      low_mapping_rate_threshold:
+        type: float
+        default: 0.8
+        minimum: 0.0
+      high_unmapped_rate_threshold:
+        type: float
+        default: 0.2
+        minimum: 0.0
+      large_gap_threshold:
+        type: float
+        default: 0.1
+        minimum: 0.0
+      mixed_variant_fraction_warn:
+        type: float
+        default: 0.1
+        minimum: 0.0
+      consensus:
+        type: dict
+        default: {}
+        properties:
+          enabled:
+            type: bool
+            default: false
+          iupac_enabled:
+            type: bool
+            default: true
+      prodigal:
+        type: dict
+        default: {}
+        properties:
+          enabled:
+            type: bool
+            default: false
+      snpeff:
+        type: dict
+        default: {}
+        properties:
+          enabled:
+            type: bool
+            default: false
+      tools:
+        type: dict
+        default: {}
+        properties:
+          fastp:
+            type: str
+            default: "fastp"
+          bwa:
+            type: str
+            default: "bwa"
+          bowtie2:
+            type: str
+            default: "bowtie2"
+          bowtie2_build:
+            type: str
+            default: "bowtie2-build"
+          samtools:
+            type: str
+            default: "samtools"
+          bcftools:
+            type: str
+            default: "bcftools"
+          bgzip:
+            type: str
+            default: "bgzip"
+          tabix:
+            type: str
+            default: "tabix"
+          prodigal:
+            type: str
+            default: "prodigal"
+          snpeff:
+            type: str
+            default: "snpEff"
+
+  genotyping_bench:
+    type: dict
+    default: {}
+    properties:
+      enabled:
+        type: bool
+        default: false
+      compare_consensus:
+        type: bool
+        default: false
+      compare_proteome:
+        type: bool
+        default: false
 
   codon_usage:
     type: dict

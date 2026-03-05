@@ -235,6 +235,51 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "in_low_coverage_region",
         "notes",
     ),
+    "genotyping_pileup_by_pos": (
+        "sample_id",
+        "contig_id",
+        "pos0",
+        "ref_base",
+        "dp",
+        "a",
+        "c",
+        "g",
+        "t",
+        "n",
+        "del",
+        "ins",
+        "ins_top_seq",
+        "ins_top_count",
+    ),
+    "genotyping_pileup_summary": (
+        "sample_id",
+        "positions_n",
+        "mean_dp",
+        "ins_events_n",
+        "del_events_n",
+    ),
+    "genotyping_consensus_map": (
+        "sample_id",
+        "contig_id",
+        "pos0",
+        "ref_base",
+        "dp",
+        "call_base",
+        "call_base_state",
+        "call_del",
+        "call_del_len",
+        "call_ins",
+        "call_ins_seq",
+        "call_indel_state",
+        "mask_reason",
+        "notes",
+    ),
+    "genotyping_iupac_map": (
+        "sample_id",
+        "contig_id",
+        "pos0",
+        "call_base",
+    ),
     "genotyping_outliers": (
         "sample_id",
         "outlier_type",
@@ -264,6 +309,25 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "orf_id",
         "gene_id",
         "notes",
+    ),
+    "genotyping_bench_variant_diff": (
+        "sample_id",
+        "contig_id",
+        "pos0",
+        "ref",
+        "alt",
+        "diff_tag",
+        "authoritative_call_state",
+        "baseline_call_state",
+        "authoritative_filter_status",
+        "baseline_filter_status",
+        "authoritative_af",
+        "baseline_af",
+        "af_delta",
+    ),
+    "genotyping_bench_variant_metrics": (
+        "metric_name",
+        "metric_value",
     ),
 }
 
@@ -688,6 +752,100 @@ def validate_genotyping_variants_tsv(df: pd.DataFrame) -> None:
     _ensure_sorted(df, ["sample_id", "contig_id", "pos0", "variant_id"])
 
 
+def validate_genotyping_pileup_by_pos_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "genotyping_pileup_by_pos")
+    if df[["sample_id", "contig_id", "pos0"]].duplicated().any():
+        raise ValueError("sample_id+contig_id+pos0 must be unique in genotyping pileup")
+    pos0 = pd.to_numeric(df["pos0"], errors="coerce")
+    if pos0.isna().any() or (pos0.astype(int) < 0).any():
+        raise ValueError("pos0 must be numeric and >= 0 in genotyping pileup")
+    ref = df["ref_base"].astype(str).str.upper()
+    if (~ref.str.fullmatch(r"[ACGTN]")).any():
+        raise ValueError("ref_base must be one of A/C/G/T/N in genotyping pileup")
+    for col in ["dp", "a", "c", "g", "t", "n", "del", "ins"]:
+        values = pd.to_numeric(df[col], errors="coerce")
+        if values.isna().any() or (values.astype(int) < 0).any():
+            raise ValueError(f"{col} must be numeric and >= 0 in genotyping pileup")
+    top_seq = df["ins_top_seq"]
+    top_count = pd.to_numeric(df["ins_top_count"], errors="coerce")
+    if ((top_seq.notna()) != (top_count.notna())).any():
+        raise ValueError("ins_top_seq and ins_top_count must both be null or both set")
+    if top_count.notna().any() and (top_count.dropna().astype(int) <= 0).any():
+        raise ValueError("ins_top_count must be > 0 when present")
+    _ensure_sorted(df, ["sample_id", "contig_id", "pos0"])
+
+
+def validate_genotyping_pileup_summary_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "genotyping_pileup_summary")
+    if df["sample_id"].duplicated().any():
+        raise ValueError("sample_id must be unique in genotyping pileup summary")
+    positions = pd.to_numeric(df["positions_n"], errors="coerce")
+    if positions.isna().any() or (positions.astype(int) < 0).any():
+        raise ValueError("positions_n must be numeric and >= 0 in genotyping pileup summary")
+    mean_dp = pd.to_numeric(df["mean_dp"], errors="coerce")
+    if mean_dp.isna().any() or (mean_dp < 0.0).any():
+        raise ValueError("mean_dp must be numeric and >= 0 in genotyping pileup summary")
+    for col in ["ins_events_n", "del_events_n"]:
+        values = pd.to_numeric(df[col], errors="coerce")
+        if values.isna().any() or (values.astype(int) < 0).any():
+            raise ValueError(f"{col} must be numeric and >= 0 in genotyping pileup summary")
+    _ensure_sorted(df, ["sample_id"])
+
+
+def validate_genotyping_consensus_map_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "genotyping_consensus_map")
+    if df[["sample_id", "contig_id", "pos0"]].duplicated().any():
+        raise ValueError("sample_id+contig_id+pos0 must be unique in genotyping consensus map")
+    pos0 = pd.to_numeric(df["pos0"], errors="coerce")
+    if pos0.isna().any() or (pos0.astype(int) < 0).any():
+        raise ValueError("pos0 must be numeric and >= 0 in genotyping consensus map")
+    ref = df["ref_base"].astype(str).str.upper()
+    if (~ref.str.fullmatch(r"[ACGTN]")).any():
+        raise ValueError("ref_base must be one of A/C/G/T/N in genotyping consensus map")
+    call_base = df["call_base"].astype(str).str.upper()
+    if (~call_base.str.fullmatch(r"[ACGTRYSWKMBDHVN]")).any():
+        raise ValueError("call_base must be valid IUPAC DNA base in genotyping consensus map")
+    allowed_base_state = {"fixed", "mixed", "ambiguous", "masked"}
+    invalid_base_state = sorted(set(df["call_base_state"].astype(str)) - allowed_base_state)
+    if invalid_base_state:
+        raise ValueError(
+            f"Unsupported genotyping call_base_state values: {invalid_base_state}"
+        )
+    allowed_indel_state = {"none", "fixed", "mixed", "ambiguous"}
+    invalid_indel_state = sorted(
+        set(df["call_indel_state"].astype(str)) - allowed_indel_state
+    )
+    if invalid_indel_state:
+        raise ValueError(
+            f"Unsupported genotyping call_indel_state values: {invalid_indel_state}"
+        )
+    for col in ["dp", "call_del_len"]:
+        values = pd.to_numeric(df[col], errors="coerce")
+        if col == "call_del_len":
+            values = values.fillna(0)
+        if values.isna().any() or (values.astype(int) < 0).any():
+            raise ValueError(f"{col} must be numeric and >= 0 in genotyping consensus map")
+    for col in ["call_del", "call_ins"]:
+        as_text = df[col].astype(str).str.lower().str.strip()
+        invalid = sorted(set(as_text) - {"true", "false"})
+        if invalid:
+            raise ValueError(f"{col} must contain boolean values in genotyping consensus map")
+    _ensure_sorted(df, ["sample_id", "contig_id", "pos0"])
+
+
+def validate_genotyping_iupac_map_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "genotyping_iupac_map")
+    if df[["sample_id", "contig_id", "pos0"]].duplicated().any():
+        raise ValueError("sample_id+contig_id+pos0 must be unique in genotyping iupac map")
+    pos0 = pd.to_numeric(df["pos0"], errors="coerce")
+    if pos0.isna().any() or (pos0.astype(int) < 0).any():
+        raise ValueError("pos0 must be numeric and >= 0 in genotyping iupac map")
+    call_base = df["call_base"].astype(str).str.upper()
+    if (~call_base.str.fullmatch(r"[ACGTRYSWKMBDHVN]")).any():
+        raise ValueError("call_base must be valid IUPAC DNA base in genotyping iupac map")
+    _ensure_sorted(df, ["sample_id", "contig_id", "pos0"])
+
+
 def validate_genotyping_outliers_tsv(df: pd.DataFrame) -> None:
     validate_columns(df, "genotyping_outliers")
     if df[["sample_id", "outlier_type", "metric_name"]].duplicated().any():
@@ -740,3 +898,39 @@ def validate_genotyping_variant_effects_tsv(df: pd.DataFrame) -> None:
     if invalid_kind:
         raise ValueError(f"Unsupported genotyping effect_kind values: {invalid_kind}")
     _ensure_sorted(df, ["sample_id", "contig_id", "pos0", "variant_id"])
+
+
+def validate_genotyping_bench_variant_diff_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "genotyping_bench_variant_diff")
+    if df[
+        ["sample_id", "contig_id", "pos0", "ref", "alt", "diff_tag"]
+    ].duplicated().any():
+        raise ValueError("variant diff rows must be unique by sample/contig/pos0/ref/alt/diff_tag")
+    allowed_diff_tag = {
+        "only_in_authoritative",
+        "only_in_baseline",
+        "state_disagree",
+        "filter_disagree",
+    }
+    invalid = sorted(set(df["diff_tag"].astype(str)) - allowed_diff_tag)
+    if invalid:
+        raise ValueError(f"Unsupported genotyping bench diff_tag values: {invalid}")
+    for col in ["authoritative_af", "baseline_af", "af_delta"]:
+        values = pd.to_numeric(df[col], errors="coerce")
+        if values.notna().any():
+            if col != "af_delta" and ((values.dropna() < 0.0) | (values.dropna() > 1.0)).any():
+                raise ValueError(f"{col} must be in [0,1] when present")
+    _ensure_sorted(df, ["sample_id", "contig_id", "pos0", "ref", "alt", "diff_tag"])
+
+
+def validate_genotyping_bench_variant_metrics_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "genotyping_bench_variant_metrics")
+    if df["metric_name"].duplicated().any():
+        raise ValueError("metric_name must be unique in genotyping bench variant metrics")
+    metric_name = df["metric_name"].astype(str).str.strip()
+    if (metric_name == "").any():
+        raise ValueError("metric_name must be non-empty in genotyping bench variant metrics")
+    metric_value = pd.to_numeric(df["metric_value"], errors="coerce")
+    if metric_value.isna().any():
+        raise ValueError("metric_value must be numeric in genotyping bench variant metrics")
+    _ensure_sorted(df, ["metric_name"])

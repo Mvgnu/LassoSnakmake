@@ -7,6 +7,7 @@ import pandas as pd
 from workflow.contracts.embeddings import validate_embeddings_alignment
 from workflow.contracts.json_contracts import (
     validate_codon_usage_payload,
+    validate_genotyping_bench_report,
     validate_genotyping_report,
     validate_holdout_summary,
     validate_qc_report,
@@ -17,9 +18,15 @@ from workflow.contracts.tsv import (
     validate_conservation_metrics_tsv,
     validate_esm_retrieval_hits_tsv,
     validate_esm_scores_tsv,
+    validate_genotyping_bench_variant_diff_tsv,
+    validate_genotyping_bench_variant_metrics_tsv,
+    validate_genotyping_consensus_map_tsv,
     validate_genotyping_coverage_summary_tsv,
+    validate_genotyping_iupac_map_tsv,
     validate_genotyping_mapping_qc_tsv,
     validate_genotyping_outliers_tsv,
+    validate_genotyping_pileup_by_pos_tsv,
+    validate_genotyping_pileup_summary_tsv,
     validate_genotyping_samples_tsv,
     validate_genotyping_variants_tsv,
     validate_hmm_scores_tsv,
@@ -418,6 +425,9 @@ def qc_validate(snakemake: Any) -> None:
     genotyping_variants_fixed_n = 0
     genotyping_variants_mixed_n = 0
     genotyping_variants_ambiguous_n = 0
+    genotyping_pileup_positions_n = 0
+    genotyping_baseline_variants_n = 0
+    genotyping_bench_diffs_n = 0
 
     genotyping_samples = _maybe_read_tsv(
         getattr(snakemake.input, "genotyping_samples_tsv", None)
@@ -430,6 +440,18 @@ def qc_validate(snakemake: Any) -> None:
     )
     genotyping_variants = _maybe_read_tsv(
         getattr(snakemake.input, "genotyping_variants_tsv", None)
+    )
+    genotyping_pileup_by_pos = _maybe_read_tsv(
+        getattr(snakemake.input, "genotyping_pileup_by_pos_tsv", None)
+    )
+    genotyping_pileup_summary = _maybe_read_tsv(
+        getattr(snakemake.input, "genotyping_pileup_summary_tsv", None)
+    )
+    genotyping_consensus_map = _maybe_read_tsv(
+        getattr(snakemake.input, "genotyping_consensus_map_tsv", None)
+    )
+    genotyping_iupac_map = _maybe_read_tsv(
+        getattr(snakemake.input, "genotyping_iupac_map_tsv", None)
     )
     genotyping_outliers = _maybe_read_tsv(
         getattr(snakemake.input, "genotyping_outliers_tsv", None)
@@ -489,6 +511,31 @@ def qc_validate(snakemake: Any) -> None:
             lambda: validate_genotyping_outliers_tsv(genotyping_outliers),
         )
         genotyping_outliers_n = int(len(genotyping_outliers))
+    if genotyping_pileup_by_pos is not None:
+        _safe_validate(
+            "genotyping_pileup_by_pos",
+            failures,
+            lambda: validate_genotyping_pileup_by_pos_tsv(genotyping_pileup_by_pos),
+        )
+        genotyping_pileup_positions_n = int(len(genotyping_pileup_by_pos))
+    if genotyping_pileup_summary is not None:
+        _safe_validate(
+            "genotyping_pileup_summary",
+            failures,
+            lambda: validate_genotyping_pileup_summary_tsv(genotyping_pileup_summary),
+        )
+    if genotyping_consensus_map is not None:
+        _safe_validate(
+            "genotyping_consensus_map",
+            failures,
+            lambda: validate_genotyping_consensus_map_tsv(genotyping_consensus_map),
+        )
+    if genotyping_iupac_map is not None:
+        _safe_validate(
+            "genotyping_iupac_map",
+            failures,
+            lambda: validate_genotyping_iupac_map_tsv(genotyping_iupac_map),
+        )
 
     if genotyping_samples is not None and genotyping_mapping_qc is not None:
         expected_samples = set(genotyping_samples["sample_id"].astype(str).tolist())
@@ -585,6 +632,73 @@ def qc_validate(snakemake: Any) -> None:
                 "genotyping_report_json path configured but file does not exist"
             )
 
+    genotyping_baseline_variants = _maybe_read_tsv(
+        getattr(snakemake.input, "genotyping_baseline_variants_tsv", None)
+    )
+    genotyping_baseline_report_path = _normalize_path(
+        getattr(snakemake.input, "genotyping_baseline_report_json", None)
+    )
+    if genotyping_baseline_variants is not None:
+        _safe_validate(
+            "genotyping_baseline_variants",
+            failures,
+            lambda: validate_genotyping_variants_tsv(genotyping_baseline_variants),
+        )
+        genotyping_baseline_variants_n = int(len(genotyping_baseline_variants))
+    if genotyping_baseline_report_path:
+        baseline_report_target = Path(genotyping_baseline_report_path)
+        if baseline_report_target.exists():
+            payload = json.loads(baseline_report_target.read_text(encoding="utf-8"))
+            _safe_validate(
+                "genotyping_baseline_report",
+                failures,
+                lambda: validate_genotyping_report(payload),
+            )
+        else:
+            failures.append(
+                "genotyping_baseline_report_json path configured but file does not exist"
+            )
+
+    genotyping_bench_variant_diff = _maybe_read_tsv(
+        getattr(snakemake.input, "genotyping_bench_variant_diff_tsv", None)
+    )
+    genotyping_bench_variant_metrics = _maybe_read_tsv(
+        getattr(snakemake.input, "genotyping_bench_variant_metrics_tsv", None)
+    )
+    genotyping_bench_report_path = _normalize_path(
+        getattr(snakemake.input, "genotyping_bench_report_json", None)
+    )
+    if genotyping_bench_variant_diff is not None:
+        _safe_validate(
+            "genotyping_bench_variant_diff",
+            failures,
+            lambda: validate_genotyping_bench_variant_diff_tsv(
+                genotyping_bench_variant_diff
+            ),
+        )
+        genotyping_bench_diffs_n = int(len(genotyping_bench_variant_diff))
+    if genotyping_bench_variant_metrics is not None:
+        _safe_validate(
+            "genotyping_bench_variant_metrics",
+            failures,
+            lambda: validate_genotyping_bench_variant_metrics_tsv(
+                genotyping_bench_variant_metrics
+            ),
+        )
+    if genotyping_bench_report_path:
+        bench_report_target = Path(genotyping_bench_report_path)
+        if bench_report_target.exists():
+            payload = json.loads(bench_report_target.read_text(encoding="utf-8"))
+            _safe_validate(
+                "genotyping_bench_report",
+                failures,
+                lambda: validate_genotyping_bench_report(payload),
+            )
+        else:
+            failures.append(
+                "genotyping_bench_report_json path configured but file does not exist"
+            )
+
     report = {
         "ok": len(failures) == 0,
         "failures": failures,
@@ -602,6 +716,9 @@ def qc_validate(snakemake: Any) -> None:
             "genotyping_variants_fixed_n": genotyping_variants_fixed_n,
             "genotyping_variants_mixed_n": genotyping_variants_mixed_n,
             "genotyping_variants_ambiguous_n": genotyping_variants_ambiguous_n,
+            "genotyping_pileup_positions_n": genotyping_pileup_positions_n,
+            "genotyping_baseline_variants_n": genotyping_baseline_variants_n,
+            "genotyping_bench_diffs_n": genotyping_bench_diffs_n,
         },
         "config_hash": manifest["config_sha256"],
         "run_id": manifest["run_id"],

@@ -52,6 +52,7 @@ status: "active"
   - if weighted null enabled, codon usage artifact passes contract validation and contains required genome profiles
 - genotyping integrity:
   - if enabled, genotyping contracts pass validation (`mapping_qc`, `variants`, `outliers`, report)
+  - authoritative + baseline + bench genotyping JSON reports pass `json_contracts` validators
   - `variant_id` uniqueness enforced
   - per-sample mapping rows cover normalized sample manifest
   - genotyping `pos0` coordinates stay within per-sample contig bounds
@@ -66,11 +67,16 @@ status: "active"
 - ok: bool
 - failures: list[str]
 - summary counts (dataset_n, ranked_n, occurrences_n, conservation_n)
-- summary may include optional counts such as `conservation_frameaware_n`
-- summary may include optional counts such as `conservation_frameaware_n`, `probe_n`
-- summary may include optional counts such as `conservation_frameaware_n`, `probe_n`, `bench_cases_n`
-- summary may include optional counts such as `codon_usage_profiles_n`
-- summary may include optional counts such as `genotyping_samples_n`, `genotyping_outliers_n`, `genotyping_variants_fixed_n`, `genotyping_variants_mixed_n`, `genotyping_variants_ambiguous_n`
+- summary may include optional counts such as:
+  - `conservation_frameaware_n`
+  - `probe_n`
+  - `bench_cases_n`
+  - `codon_usage_profiles_n`
+  - `genotyping_samples_n`
+  - `genotyping_outliers_n`
+  - `genotyping_variants_fixed_n`
+  - `genotyping_variants_mixed_n`
+  - `genotyping_variants_ambiguous_n`
 - config hash + run_id reference
 
 ## Test Strategy

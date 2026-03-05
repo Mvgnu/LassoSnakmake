@@ -173,11 +173,44 @@ def test_dag_resolves_with_genotyping_consensus_as_genome_source(tmp_path: Path)
     cfg["genotyping"]["mode"] = "emit_consensus_contigs"
     cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
     cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
-    cfg["genotyping"]["consensus"] = {
-        "policy": "iupac",
-        "mask_ambiguous_with_n": True,
-    }
+    cfg["genotyping"]["consensus"] = {"base_policy": "iupac", "mask_ambiguous_with_n": True}
     cfg["genotyping"]["reference_gbk"] = None
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_optional_genotyping_baseline_domain(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg.setdefault("genotyping_baseline", {})
+    cfg["genotyping_baseline"]["enabled"] = True
+    cfg["genotyping_baseline"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping_baseline"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg["genotyping_baseline"]["consensus"] = {"enabled": False, "iupac_enabled": True}
+    cfg["qc_validation"]["enabled"] = False
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_optional_genotyping_bench_domain(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg.setdefault("genotyping", {})
+    cfg["genotyping"]["enabled"] = True
+    cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg.setdefault("genotyping_baseline", {})
+    cfg["genotyping_baseline"]["enabled"] = True
+    cfg["genotyping_baseline"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping_baseline"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg["genotyping_bench"] = {"enabled": True, "compare_consensus": False, "compare_proteome": False}
+    cfg["qc_validation"]["enabled"] = False
 
     cfg_path = tmp_path / "config.yaml"
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
