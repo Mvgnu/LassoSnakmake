@@ -1,7 +1,7 @@
 rule generate_report_bundle:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
-        ranked_tsv=f"{OUTPUT_DIR}/scoring/ranked_candidates.tsv",
+        ranked_tsv=f"{OUTPUT_DIR}/scoring/retrieved_orfs.tsv",
         conservation_tsv=lambda wc: f"{OUTPUT_DIR}/conservation/conservation_metrics.tsv"
         if config.get("conservation", {}).get("enabled", True)
         else [],

@@ -27,8 +27,8 @@ This file is the authoritative top-level index for the Snakemake pipeline specs.
 Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order in `specs/00-domains.md`.
 
 ## What This Pipeline Is
-- End-to-end, config-gated Snakemake workflow for reproducible candidate discovery and validation.
-- Enumerates 6-frame ORFs beyond CDS, maps peptides back to genomic coordinates, ranks candidates, and evaluates conservation with empirical null models.
+- End-to-end, config-gated Snakemake workflow for reproducible family-guided ORF discovery and validation.
+- Enumerates 6-frame ORFs beyond CDS, builds validated peptide reference families, retrieves similar ORFs genome by genome, and evaluates conservation with empirical null models.
 - Supports optional genotyping branches:
   - authoritative policy-owned branch (`genotyping`)
   - usual-toolchain baseline branch (`genotyping_baseline`)
@@ -46,8 +46,8 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 8. `peptide_mapping`: AA -> ORF/DNA occurrences + windows
 9. `dataset`: stable candidate set from lab anchors/motifs
 10. `embeddings`: deterministic embedding tensor + metadata
-11. `scoring`: HMM/rules/ESM modality scores (with optional deterministic HMM profile build from dataset candidates or external FASTA)
-12. `ranking`: deterministic merged ranking with tie-breaks
+11. `scoring`: deterministic HMM/ESM retrieval scoring of ORFs against the validated reference family
+12. `ranking`: per-genome ORF retrieval ranking plus overlap-clustered genomic regions
 13. `conservation`: recurrence/identity + codon-shuffle empirical nulls
 14. `qc_validation`: cross-domain contract and consistency checks
 15. `reporting`: human-readable report bundle
@@ -63,7 +63,9 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 
 ## Non-Negotiable Invariants
 - Config gating must not break DAG resolution.
-- IDs are stable (`candidate_id`, `orf_id`, `peptide_hash`).
+- IDs are stable:
+  - `candidate_id` across dataset, embeddings, and conservation selection
+  - `orf_id` / `peptide_hash` across ORF harvesting, peptide mapping, retrieval scoring, and retrieval ranking
 - Coordinates are 0-based half-open (`[start,end)`), strand stored separately.
 - Outputs are deterministically sorted.
 - Null-model RNG is deterministic (`config.seed` + derived per-candidate/per-iteration seeds).
@@ -82,9 +84,9 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 
 ## Conservation Null Modes
 - Candidate source into null analysis is explicit:
-  - `conservation.candidate_source=ranking` uses `ranked_candidates.tsv`.
-  - `conservation.candidate_source=esm_scores` uses `esm_scores.tsv` ordered by `esm_similarity_score` desc (tie-break `candidate_id`).
-  - `conservation.top_n` applies to the selected source (for ESM Top-10 set `top_n: 10`).
+  - `conservation.candidate_source=ranking` uses the ranked retrieval output.
+  - `conservation.candidate_source=esm_scores` uses the ESM ORF retrieval output ordered by configured retrieval metric.
+  - `conservation.top_n` applies to the selected scored/ranked ORF set.
 - `within_aa_permutation` (default): preserves per-AA codon multiset.
 - `synonymous_replacement`: uniform synonymous replacement.
 - `weighted_synonymous_replacement` (opt-in): weighted synonymous replacement from `codon_usage.json`.
@@ -95,26 +97,40 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
     - `conservation.codon_usage_basis`: `cds` | `six_frame_highconf`
     - `conservation.codon_usage_pseudocount`: smoothing
 
+## Retrieval Notes
+- Discovery retrieval is ORF-scoped:
+  - validated/dataset peptides define the family reference bank
+  - ORFs are the scored search space
+  - scoring emits ORF-keyed modality TSVs
+  - ranking surfaces the best ORFs per genome for downstream wet-lab follow-up
+- HMM retrieval:
+  - the profile is either provided or built deterministically from the validated family
+  - every ORF in each genome is scored with `hmmsearch`
+- ESM retrieval:
+  - every ORF is embedded and scored against the reference embedding bank
+  - primary metrics are `esm_similarity_score` (best cosine hit) and `esm_top_n_mean_similarity`
+  - grouped Top-N mean follows the original `locus=` grouping logic from the legacy scoring scripts
+- Clustering happens after scoring:
+  - `retrieved_orf_regions.tsv` collapses hits that overlap by more than 80% of the shorter interval
+  - clustering does not alter the underlying ORF score tables
+
 ## Embeddings Notes
 - `embeddings.backend=esm2` uses masked-residue pooling and requires HuggingFace `transformers`.
 - Long sequence embedding is native (`workflow/scripts/embeddings/esm_long_embedder.py`).
-- ESM scoring defaults to in-DAG dataset reference mode (`scoring.esm_reference_mode=dataset_reference`) using generated candidate embeddings with self-match exclusion.
+- ESM scoring defaults to in-DAG dataset reference mode (`scoring.esm_reference_mode=dataset_reference`) using generated candidate embeddings as the validated family bank.
 - Optional external reference mode (`scoring.esm_reference_mode=external`) consumes `scoring.esm_reference_pt` + `scoring.esm_reference_ids` and fails fast if artifacts are missing.
-- ORF retrieval mode is available for ESM scoring:
-  - `scoring.esm_similarity_mode=orf_retrieval`
-  - emits `output/scoring/esm_retrieval_top_hits.tsv` with per-candidate Top-K ORF hits
-  - uses `scoring.esm_retrieval_scope` (`same_genome` or `all_orfs`) and `scoring.esm_retrieval_top_k`
 
 ## Holdout Evaluation Notes
 - Enabled with `evaluation_holdout.enabled=true`.
+- Method: `evaluation_holdout.method=esm_cosine_loo`
 - Retrieval breadth is explicit via `evaluation_holdout.search_scope`:
   - `oracle_window` (recompute around locus using `evaluation_holdout.window_nt`)
   - `genome_wide` (all ORFs in `case.genome_id`)
-- Produces deterministic cases and Top-K artifacts:
+- Produces deterministic cases and ESM retrieval artifacts:
   - `output/bench/holdout/holdout_cases.tsv`
-  - `output/bench/holdout/identity/holdout_topk.tsv`
-  - `output/bench/holdout/identity/holdout_top_hits.tsv`
-  - `output/bench/holdout/identity/holdout_summary.json`
+  - `output/bench/holdout/esm/holdout_topk.tsv`
+  - `output/bench/holdout/esm/holdout_top_hits.tsv`
+  - `output/bench/holdout/esm/holdout_summary.json`
   - `output/bench/holdout/bench_compare.json`
 - Optional deterministic dedupe-by-sequence ranking behavior:
   - `evaluation_holdout.cluster_hits=true`

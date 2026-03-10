@@ -3,21 +3,33 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import torch
 from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
-from workflow.scripts.genomes.ingest_genomes import ingest_genomes
+from workflow.scripts.evaluation.compare_holdout import compare_holdout_summaries
 from workflow.scripts.evaluation.make_holdout_cases import (
     _extract_pep_accession as extract_pep_accession_cases,
 )
 from workflow.scripts.evaluation.make_holdout_cases import build_holdout_cases
-from workflow.scripts.evaluation.run_holdout_identity import (
-    _extract_pep_accession as extract_pep_accession_identity,
+from workflow.scripts.evaluation.run_holdout_esm import (
+    _extract_pep_accession as extract_pep_accession_esm,
 )
-from workflow.scripts.evaluation.run_holdout_identity import run_holdout_identity
-from workflow.scripts.evaluation.compare_holdout import compare_holdout_summaries
+from workflow.scripts.evaluation.run_holdout_esm import run_holdout_esm
+from workflow.scripts.genomes.ingest_genomes import ingest_genomes
+
+
+class FakeEmbedder:
+    def __init__(self, vectors: dict[str, list[float]]) -> None:
+        self.vectors = {
+            str(key): torch.tensor(value, dtype=torch.float32)
+            for key, value in vectors.items()
+        }
+
+    def embed_batch(self, sequences: list[str]) -> torch.Tensor:
+        return torch.stack([self.vectors[str(sequence)] for sequence in sequences], dim=0)
 
 
 def _write_gbk(path: Path) -> None:
@@ -55,7 +67,11 @@ def _write_manifest(path: Path) -> None:
     )
 
 
-def test_evaluation_holdout_cases_and_identity_method(tmp_path: Path) -> None:
+def _orf_rows(rows: list[dict[str, object]]) -> pd.DataFrame:
+    return pd.DataFrame(rows)
+
+
+def test_evaluation_holdout_cases_and_esm_method(tmp_path: Path) -> None:
     gbk_path = tmp_path / "g1.gbk"
     contigs_fna = tmp_path / "contigs.fna"
     contigs_tsv = tmp_path / "contigs.tsv"
@@ -73,7 +89,10 @@ def test_evaluation_holdout_cases_and_identity_method(tmp_path: Path) -> None:
     _write_gbk(gbk_path)
     ingest_genomes([gbk_path], contigs_fna, contigs_tsv, cds_tsv)
 
-    validated_faa.write_text(">v1|pep=WP_000001\nMKT\n", encoding="utf-8")
+    validated_faa.write_text(
+        ">v1|pep=WP_000001\nMKT\n>v2|pep=WP_000002\nTTT\n",
+        encoding="utf-8",
+    )
 
     build_holdout_cases(
         validated_faa=validated_faa,
@@ -99,7 +118,7 @@ def test_evaluation_holdout_cases_and_identity_method(tmp_path: Path) -> None:
     assert len(cases_1) == 1
     assert str(cases_1.iloc[0]["peptidase_accession"]) == "WP_000001"
 
-    pd.DataFrame(
+    _orf_rows(
         [
             {
                 "orf_id": "o1",
@@ -138,7 +157,7 @@ def test_evaluation_holdout_cases_and_identity_method(tmp_path: Path) -> None:
 
     _write_manifest(manifest_json)
 
-    run_holdout_identity(
+    run_holdout_esm(
         cases_tsv=cases_tsv_1,
         orfs_tsv=orfs_tsv,
         validated_faa=validated_faa,
@@ -146,9 +165,18 @@ def test_evaluation_holdout_cases_and_identity_method(tmp_path: Path) -> None:
         out_topk_tsv=topk_tsv,
         out_top_hits_tsv=top_hits_tsv,
         out_summary_json=summary_json,
-        method="identity_loo",
+        method="esm_cosine_loo",
         cluster_hits=False,
+        truth_source="validated_faa",
         top_k_candidates=10,
+        reference_top_n=1,
+        embedder=FakeEmbedder(
+            {
+                "MKT": [1.0, 0.0],
+                "TTT": [0.95, 0.05],
+                "AAAA": [0.0, 1.0],
+            }
+        ),
     )
     topk = pd.read_csv(topk_tsv, sep="\t")
     top_hits = pd.read_csv(top_hits_tsv, sep="\t")
@@ -159,22 +187,27 @@ def test_evaluation_holdout_cases_and_identity_method(tmp_path: Path) -> None:
     assert top_hits["hit_rank"].astype(int).tolist() == [1, 2]
     assert top_hits["candidate_orf_id"].astype(str).tolist()[0] == "o1"
     assert int(top_hits.iloc[0]["is_holdout"]) == 1
+    assert float(top_hits.iloc[0]["candidate_top_n_mean_similarity"]) > float(
+        top_hits.iloc[1]["candidate_top_n_mean_similarity"]
+    )
 
     summary = json.loads(summary_json.read_text(encoding="utf-8"))
     assert summary["run_id"] == "run_test"
     assert summary["cluster_hits"] is False
     assert summary["ranking_topk"]["top1"] == 1.0
+    assert summary["reference_top_n"] == 1
+    assert summary["model"] == "facebook/esm2_t6_8M_UR50D"
 
     compare_holdout_summaries([summary_json], compare_json)
     compare = json.loads(compare_json.read_text(encoding="utf-8"))
     assert int(compare["method_count"]) == 1
-    assert compare["best_method_by_top1"] == "identity_loo"
+    assert compare["best_method_by_top1"] == "esm_cosine_loo"
 
 
 def test_holdout_accession_fallback_parser_is_not_prefix_length_restricted() -> None:
     header = "record|something ABCDEFG123_987654.3 desc"
     assert extract_pep_accession_cases(header) == "ABCDEFG123_987654"
-    assert extract_pep_accession_identity(header) == "ABCDEFG123_987654"
+    assert extract_pep_accession_esm(header) == "ABCDEFG123_987654"
 
 
 def test_evaluation_holdout_dataset_truth_source(tmp_path: Path) -> None:
@@ -212,7 +245,25 @@ def test_evaluation_holdout_dataset_truth_source(tmp_path: Path) -> None:
                 "nt_start_window": 0,
                 "nt_end_window": 33,
                 "source_locus_id": "orf_1",
-            }
+            },
+            {
+                "candidate_id": "c2",
+                "peptide_seq": "TTT",
+                "genome_id": "g1",
+                "contig_id": "g1::REC1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 24,
+                "nt_end_core": 33,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a2",
+                "window_up_nt": 12,
+                "window_down_nt": 12,
+                "nt_start_window": 12,
+                "nt_end_window": 45,
+                "source_locus_id": "orf_2",
+            },
         ]
     ).to_csv(dataset_tsv, sep="\t", index=False)
 
@@ -224,7 +275,7 @@ def test_evaluation_holdout_dataset_truth_source(tmp_path: Path) -> None:
         out_tsv=cases_tsv,
         window_nt=12,
         limit_gbks=0,
-        limit_loci=0,
+        limit_loci=1,
         truth_source="dataset",
         search_scope="oracle_window",
     )
@@ -232,7 +283,7 @@ def test_evaluation_holdout_dataset_truth_source(tmp_path: Path) -> None:
     assert len(cases) == 1
     assert str(cases.iloc[0]["peptidase_accession"]) == "a1"
 
-    pd.DataFrame(
+    _orf_rows(
         [
             {
                 "orf_id": "o1",
@@ -255,7 +306,7 @@ def test_evaluation_holdout_dataset_truth_source(tmp_path: Path) -> None:
 
     _write_manifest(manifest_json)
 
-    run_holdout_identity(
+    run_holdout_esm(
         cases_tsv=cases_tsv,
         orfs_tsv=orfs_tsv,
         validated_faa=None,
@@ -264,10 +315,12 @@ def test_evaluation_holdout_dataset_truth_source(tmp_path: Path) -> None:
         out_topk_tsv=topk_tsv,
         out_top_hits_tsv=top_hits_tsv,
         out_summary_json=summary_json,
-        method="identity_loo",
+        method="esm_cosine_loo",
         cluster_hits=False,
         truth_source="dataset",
         top_k_candidates=10,
+        reference_top_n=1,
+        embedder=FakeEmbedder({"MKT": [1.0, 0.0], "TTT": [0.95, 0.05]}),
     )
     topk = pd.read_csv(topk_tsv, sep="\t")
     top_hits = pd.read_csv(top_hits_tsv, sep="\t")
@@ -351,7 +404,7 @@ def test_evaluation_holdout_dataset_cases_use_oracle_window_around_peptide_locus
     assert int(genome.iloc[0]["window_end"]) == 90
 
 
-def test_holdout_identity_fails_when_case_has_zero_candidates(tmp_path: Path) -> None:
+def test_holdout_esm_fails_when_case_has_zero_candidates(tmp_path: Path) -> None:
     cases_tsv = tmp_path / "cases.tsv"
     orfs_tsv = tmp_path / "orfs.tsv"
     validated_faa = tmp_path / "validated.faa"
@@ -376,7 +429,7 @@ def test_holdout_identity_fails_when_case_has_zero_candidates(tmp_path: Path) ->
             }
         ]
     ).to_csv(cases_tsv, sep="\t", index=False)
-    pd.DataFrame(
+    _orf_rows(
         [
             {
                 "orf_id": "o1",
@@ -397,11 +450,14 @@ def test_holdout_identity_fails_when_case_has_zero_candidates(tmp_path: Path) ->
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
 
-    validated_faa.write_text(">v1|pep=WP_000001\nMKT\n", encoding="utf-8")
+    validated_faa.write_text(
+        ">v1|pep=WP_000001\nMKT\n>v2|pep=WP_000002\nTTT\n",
+        encoding="utf-8",
+    )
     _write_manifest(manifest_json)
 
     with pytest.raises(ValueError, match="zero candidate ORFs"):
-        run_holdout_identity(
+        run_holdout_esm(
             cases_tsv=cases_tsv,
             orfs_tsv=orfs_tsv,
             validated_faa=validated_faa,
@@ -409,14 +465,17 @@ def test_holdout_identity_fails_when_case_has_zero_candidates(tmp_path: Path) ->
             out_topk_tsv=topk_tsv,
             out_top_hits_tsv=top_hits_tsv,
             out_summary_json=summary_json,
-            method="identity_loo",
+            method="esm_cosine_loo",
             cluster_hits=False,
+            truth_source="validated_faa",
             top_k_candidates=10,
+            reference_top_n=1,
             search_scope="oracle_window",
+            embedder=FakeEmbedder({"MKT": [1.0, 0.0], "TTT": [0.95, 0.05], "AAA": [0.0, 1.0]}),
         )
 
 
-def test_evaluation_holdout_identity_search_scope_genome_wide(tmp_path: Path) -> None:
+def test_evaluation_holdout_esm_search_scope_genome_wide(tmp_path: Path) -> None:
     cases_tsv = tmp_path / "cases.tsv"
     orfs_tsv = tmp_path / "orfs.tsv"
     validated_faa = tmp_path / "validated.faa"
@@ -444,7 +503,7 @@ def test_evaluation_holdout_identity_search_scope_genome_wide(tmp_path: Path) ->
             }
         ]
     ).to_csv(cases_tsv, sep="\t", index=False)
-    pd.DataFrame(
+    _orf_rows(
         [
             {
                 "orf_id": "o1",
@@ -480,10 +539,14 @@ def test_evaluation_holdout_identity_search_scope_genome_wide(tmp_path: Path) ->
             },
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
-    validated_faa.write_text(">v1|pep=WP_000001\nMKT\n", encoding="utf-8")
+    validated_faa.write_text(
+        ">v1|pep=WP_000001\nMKT\n>v2|pep=WP_000002\nTTT\n",
+        encoding="utf-8",
+    )
     _write_manifest(manifest_json)
 
-    run_holdout_identity(
+    embedder = FakeEmbedder({"MKT": [1.0, 0.0], "TTT": [0.95, 0.05], "AAAA": [0.0, 1.0]})
+    run_holdout_esm(
         cases_tsv=cases_tsv,
         orfs_tsv=orfs_tsv,
         validated_faa=validated_faa,
@@ -491,12 +554,15 @@ def test_evaluation_holdout_identity_search_scope_genome_wide(tmp_path: Path) ->
         out_topk_tsv=topk_window,
         out_top_hits_tsv=top_hits_window,
         out_summary_json=summary_window,
-        method="identity_loo",
+        method="esm_cosine_loo",
         cluster_hits=False,
+        truth_source="validated_faa",
         top_k_candidates=10,
+        reference_top_n=1,
         search_scope="oracle_window",
+        embedder=embedder,
     )
-    run_holdout_identity(
+    run_holdout_esm(
         cases_tsv=cases_tsv,
         orfs_tsv=orfs_tsv,
         validated_faa=validated_faa,
@@ -504,20 +570,20 @@ def test_evaluation_holdout_identity_search_scope_genome_wide(tmp_path: Path) ->
         out_topk_tsv=topk_genome,
         out_top_hits_tsv=top_hits_genome,
         out_summary_json=summary_genome,
-        method="identity_loo",
+        method="esm_cosine_loo",
         cluster_hits=False,
+        truth_source="validated_faa",
         top_k_candidates=10,
+        reference_top_n=1,
         search_scope="genome_wide",
+        embedder=embedder,
     )
 
     window = pd.read_csv(topk_window, sep="\t")
     genome = pd.read_csv(topk_genome, sep="\t")
     assert int(window.iloc[0]["candidate_count"]) == 1
     assert int(genome.iloc[0]["candidate_count"]) == 2
-    assert (
-        json.loads(summary_genome.read_text(encoding="utf-8"))["search_scope"]
-        == "genome_wide"
-    )
+    assert json.loads(summary_genome.read_text(encoding="utf-8"))["search_scope"] == "genome_wide"
 
 
 def test_evaluation_holdout_oracle_window_for_validated_truth(
@@ -532,7 +598,10 @@ def test_evaluation_holdout_oracle_window_for_validated_truth(
 
     _write_gbk(gbk_path)
     ingest_genomes([gbk_path], contigs_fna, contigs_tsv, cds_tsv)
-    validated_faa.write_text(">v1|pep=WP_000001\nMKT\n", encoding="utf-8")
+    validated_faa.write_text(
+        ">v1|pep=WP_000001\nMKT\n>v2|pep=WP_000002\nTTT\n",
+        encoding="utf-8",
+    )
 
     build_holdout_cases(
         validated_faa=validated_faa,
@@ -601,7 +670,7 @@ def test_evaluation_holdout_oracle_window_for_dataset_truth(
     assert int(cases.iloc[0]["window_end"]) == 33
 
 
-def test_evaluation_holdout_cluster_hits_collapses_duplicate_sequences(tmp_path: Path) -> None:
+def test_evaluation_holdout_cluster_hits_collapses_high_overlap_orfs(tmp_path: Path) -> None:
     cases_tsv = tmp_path / "cases.tsv"
     orfs_tsv = tmp_path / "orfs.tsv"
     validated_faa = tmp_path / "validated.faa"
@@ -629,7 +698,7 @@ def test_evaluation_holdout_cluster_hits_collapses_duplicate_sequences(tmp_path:
             }
         ]
     ).to_csv(cases_tsv, sep="\t", index=False)
-    pd.DataFrame(
+    _orf_rows(
         [
             {
                 "orf_id": "o1",
@@ -654,21 +723,27 @@ def test_evaluation_holdout_cluster_hits_collapses_duplicate_sequences(tmp_path:
                 "contig_id": "g1::REC1",
                 "strand": "+",
                 "frame": 0,
-                "nt_start_orf": 3,
-                "nt_end_orf": 15,
+                "nt_start_orf": 1,
+                "nt_end_orf": 13,
                 "aa_len": 4,
                 "start_codon_triplet": "ATG",
                 "has_start_codon": True,
                 "stop_codon_present": True,
                 "source": "six_frame",
-                "peptide_seq": "AAAA",
+                "peptide_seq": "BBBB",
             },
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
-    validated_faa.write_text(">v1|pep=WP_000001\nAAAA\n", encoding="utf-8")
+    validated_faa.write_text(
+        ">v1|pep=WP_000001\nAAAA\n>v2|pep=WP_000002\nTTT\n",
+        encoding="utf-8",
+    )
     _write_manifest(manifest_json)
+    embedder = FakeEmbedder(
+        {"AAAA": [1.0, 0.0], "BBBB": [0.9, 0.1], "TTT": [0.95, 0.05]}
+    )
 
-    run_holdout_identity(
+    run_holdout_esm(
         cases_tsv=cases_tsv,
         orfs_tsv=orfs_tsv,
         validated_faa=validated_faa,
@@ -676,11 +751,14 @@ def test_evaluation_holdout_cluster_hits_collapses_duplicate_sequences(tmp_path:
         out_topk_tsv=out_no_cluster,
         out_top_hits_tsv=out_no_cluster_hits,
         out_summary_json=summary_no_cluster,
-        method="identity_loo",
+        method="esm_cosine_loo",
         cluster_hits=False,
+        truth_source="validated_faa",
         top_k_candidates=10,
+        reference_top_n=1,
+        embedder=embedder,
     )
-    run_holdout_identity(
+    run_holdout_esm(
         cases_tsv=cases_tsv,
         orfs_tsv=orfs_tsv,
         validated_faa=validated_faa,
@@ -688,9 +766,12 @@ def test_evaluation_holdout_cluster_hits_collapses_duplicate_sequences(tmp_path:
         out_topk_tsv=out_cluster,
         out_top_hits_tsv=out_cluster_hits,
         out_summary_json=summary_cluster,
-        method="identity_loo",
+        method="esm_cosine_loo",
         cluster_hits=True,
+        truth_source="validated_faa",
         top_k_candidates=10,
+        reference_top_n=1,
+        embedder=embedder,
     )
 
     no_cluster = pd.read_csv(out_no_cluster, sep="\t")
@@ -703,7 +784,9 @@ def test_evaluation_holdout_cluster_hits_collapses_duplicate_sequences(tmp_path:
     assert json.loads(summary_cluster.read_text(encoding="utf-8"))["cluster_hits"] is True
 
 
-def test_evaluation_holdout_cluster_hits_keeps_i_and_l_distinct(tmp_path: Path) -> None:
+def test_evaluation_holdout_cluster_hits_does_not_collapse_sequence_duplicates_without_overlap(
+    tmp_path: Path,
+) -> None:
     cases_tsv = tmp_path / "cases.tsv"
     orfs_tsv = tmp_path / "orfs.tsv"
     validated_faa = tmp_path / "validated.faa"
@@ -728,7 +811,7 @@ def test_evaluation_holdout_cluster_hits_keeps_i_and_l_distinct(tmp_path: Path) 
             }
         ]
     ).to_csv(cases_tsv, sep="\t", index=False)
-    pd.DataFrame(
+    _orf_rows(
         [
             {
                 "orf_id": "o1",
@@ -744,7 +827,7 @@ def test_evaluation_holdout_cluster_hits_keeps_i_and_l_distinct(tmp_path: Path) 
                 "has_start_codon": True,
                 "stop_codon_present": True,
                 "source": "six_frame",
-                "peptide_seq": "MIIK",
+                "peptide_seq": "AAAA",
             },
             {
                 "orf_id": "o2",
@@ -753,21 +836,24 @@ def test_evaluation_holdout_cluster_hits_keeps_i_and_l_distinct(tmp_path: Path) 
                 "contig_id": "g1::REC1",
                 "strand": "+",
                 "frame": 0,
-                "nt_start_orf": 3,
-                "nt_end_orf": 15,
+                "nt_start_orf": 20,
+                "nt_end_orf": 32,
                 "aa_len": 4,
                 "start_codon_triplet": "ATG",
                 "has_start_codon": True,
                 "stop_codon_present": True,
                 "source": "six_frame",
-                "peptide_seq": "MLLK",
+                "peptide_seq": "AAAA",
             },
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
-    validated_faa.write_text(">v1|pep=WP_000001\nMIIK\n", encoding="utf-8")
+    validated_faa.write_text(
+        ">v1|pep=WP_000001\nAAAA\n>v2|pep=WP_000002\nTTT\n",
+        encoding="utf-8",
+    )
     _write_manifest(manifest_json)
 
-    run_holdout_identity(
+    run_holdout_esm(
         cases_tsv=cases_tsv,
         orfs_tsv=orfs_tsv,
         validated_faa=validated_faa,
@@ -775,9 +861,12 @@ def test_evaluation_holdout_cluster_hits_keeps_i_and_l_distinct(tmp_path: Path) 
         out_topk_tsv=out_cluster,
         out_top_hits_tsv=out_cluster_hits,
         out_summary_json=summary_cluster,
-        method="identity_loo",
+        method="esm_cosine_loo",
         cluster_hits=True,
+        truth_source="validated_faa",
         top_k_candidates=10,
+        reference_top_n=1,
+        embedder=FakeEmbedder({"AAAA": [1.0, 0.0], "TTT": [0.95, 0.05]}),
     )
 
     cluster = pd.read_csv(out_cluster, sep="\t")

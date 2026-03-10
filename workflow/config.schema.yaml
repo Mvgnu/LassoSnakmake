@@ -154,12 +154,13 @@ properties:
       hmm_enabled:
         type: bool
         default: true
-      rules_enabled:
-        type: bool
-        default: false
       esm_enabled:
         type: bool
         default: true
+      reference_source:
+        type: str
+        default: "dataset"
+        enum: ["dataset", "validated_faa"]
       hmm_profile_mode:
         type: str
         default: "build_from_dataset"
@@ -182,37 +183,19 @@ properties:
       hmm_evalue_cutoff:
         type: float
         default: 0.01
-      rules_profile:
-        type: dict
-        default: {}
-      rules_profile_path:
-        type: [str, "null"]
-        default: null
-      esm_reference_mode:
-        type: str
-        default: "dataset_reference"
-        enum: ["dataset_reference", "external"]
-      esm_similarity_mode:
-        type: str
-        default: "candidate_reference"
-        enum: ["candidate_reference", "orf_retrieval"]
       esm_reference_pt:
         type: [str, "null"]
         default: null
       esm_reference_ids:
         type: [str, "null"]
         default: null
+      esm_score_mode:
+        type: str
+        default: "top_n_mean"
+        enum: ["best_similarity", "top_n_mean"]
       esm_top_n:
         type: int
         default: 5
-        minimum: 1
-      esm_retrieval_scope:
-        type: str
-        default: "same_genome"
-        enum: ["same_genome", "all_orfs"]
-      esm_retrieval_top_k:
-        type: int
-        default: 50
         minimum: 1
       esm_score_batch_size:
         type: int
@@ -226,27 +209,36 @@ properties:
       enabled:
         type: bool
         default: true
-      top_n:
+      primary_score:
+        type: str
+        default: "esm_top_n_mean_similarity"
+        enum: ["esm_similarity_score", "esm_top_n_mean_similarity", "hmm_bitscore", "hmm_hit", "composite"]
+      top_n_per_genome:
         type: int
         default: 0
         minimum: 0
-      min_rule_score:
-        type: [float, int, "null"]
-        default: null
+      cluster_overlap_threshold:
+        type: float
+        default: 0.8
+        minimum: 0.0
       weights:
         type: dict
         default:
-          hmm_hit: 1.0
-          rule_score: 0.0
-          esm_similarity_score: 1.0
+          hmm_bitscore: 0.0
+          hmm_hit: 0.0
+          esm_similarity_score: 0.0
+          esm_top_n_mean_similarity: 1.0
         properties:
-          hmm_hit:
+          hmm_bitscore:
             type: float
-            default: 1.0
-          rule_score:
+            default: 0.0
+          hmm_hit:
             type: float
             default: 0.0
           esm_similarity_score:
+            type: float
+            default: 0.0
+          esm_top_n_mean_similarity:
             type: float
             default: 1.0
 
@@ -709,8 +701,8 @@ properties:
         minimum: 0
       method:
         type: str
-        default: "identity_loo"
-        enum: ["identity_loo"]
+        default: "esm_cosine_loo"
+        enum: ["esm_cosine_loo"]
       cluster_hits:
         type: bool
         default: false
@@ -718,3 +710,24 @@ properties:
         type: int
         default: 10
         minimum: 1
+      reference_top_n:
+        type: int
+        default: 5
+        minimum: 1
+      model:
+        type: str
+        default: "facebook/esm2_t6_8M_UR50D"
+      layer:
+        type: int
+        default: -1
+      max_residues:
+        type: int
+        default: 1022
+        minimum: 32
+      chunk_overhang:
+        type: int
+        default: 0
+        minimum: 0
+      device:
+        type: str
+        default: "cpu"

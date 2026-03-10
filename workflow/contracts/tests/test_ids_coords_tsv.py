@@ -506,7 +506,7 @@ def test_holdout_cases_and_topk_contracts() -> None:
         [
             {
                 "case_id": "case_1",
-                "method": "identity_loo",
+                "method": "esm_cosine_loo",
                 "peptidase_accession": "WP_1",
                 "rank": 3,
                 "top1": 0,
@@ -529,22 +529,24 @@ def test_holdout_cases_and_topk_contracts() -> None:
         [
             {
                 "case_id": "case_1",
-                "method": "identity_loo",
+                "method": "esm_cosine_loo",
                 "peptidase_accession": "WP_1",
                 "hit_rank": 1,
                 "candidate_orf_id": "orf_1",
                 "candidate_peptide_seq": "MKT",
                 "candidate_score": 1.0,
+                "candidate_top_n_mean_similarity": 0.9,
                 "is_holdout": 1,
             },
             {
                 "case_id": "case_1",
-                "method": "identity_loo",
+                "method": "esm_cosine_loo",
                 "peptidase_accession": "WP_1",
                 "hit_rank": 2,
                 "candidate_orf_id": "orf_2",
                 "candidate_peptide_seq": "MRT",
                 "candidate_score": 0.8,
+                "candidate_top_n_mean_similarity": 0.7,
                 "is_holdout": 0,
             },
         ]
@@ -561,12 +563,15 @@ def test_holdout_cases_and_topk_contracts() -> None:
 
 def test_holdout_summary_contract() -> None:
     payload = {
-        "method": "identity_loo",
+        "method": "esm_cosine_loo",
         "run_id": "run_1",
         "config_hash": "a" * 64,
         "cluster_hits": False,
         "search_scope": "oracle_window",
         "cases_evaluated": 4,
+        "reference_top_n": 5,
+        "model": "facebook/esm2_t6_8M_UR50D",
+        "layer": -1,
         "ranking_topk": {
             "top1": 0.25,
             "top5": 0.5,

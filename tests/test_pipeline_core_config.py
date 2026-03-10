@@ -23,8 +23,8 @@ def test_normalize_config_accepts_smoke_config() -> None:
 def test_normalize_config_rejects_invalid_domain_dependency() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
-    invalid["dataset"]["enabled"] = False
     invalid["ranking"]["enabled"] = True
+    invalid["scoring"]["enabled"] = False
 
     with pytest.raises(ValueError):
         normalize_config(invalid, schema)
@@ -45,19 +45,18 @@ def test_normalize_config_rejects_esm_without_embeddings() -> None:
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
     invalid["scoring"]["enabled"] = True
     invalid["scoring"]["esm_enabled"] = True
+    invalid["scoring"]["reference_source"] = "dataset"
     invalid["embeddings"]["enabled"] = False
 
     with pytest.raises(ValueError):
         normalize_config(invalid, schema)
 
 
-def test_normalize_config_rejects_esm_orf_retrieval_without_orf_harvesting() -> None:
+def test_normalize_config_rejects_esm_retrieval_without_orf_harvesting() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
     invalid["scoring"]["enabled"] = True
     invalid["scoring"]["esm_enabled"] = True
-    invalid["scoring"]["esm_similarity_mode"] = "orf_retrieval"
-    invalid["embeddings"]["enabled"] = True
     invalid["orf_harvesting"]["enabled"] = False
 
     with pytest.raises(ValueError):

@@ -16,8 +16,7 @@ from workflow.contracts.json_contracts import (
 from workflow.contracts.tsv import (
     validate_conservation_frameaware_tsv,
     validate_conservation_metrics_tsv,
-    validate_esm_retrieval_hits_tsv,
-    validate_esm_scores_tsv,
+    validate_esm_orf_scores_tsv,
     validate_genotyping_bench_variant_diff_tsv,
     validate_genotyping_bench_variant_metrics_tsv,
     validate_genotyping_consensus_map_tsv,
@@ -29,15 +28,14 @@ from workflow.contracts.tsv import (
     validate_genotyping_pileup_summary_tsv,
     validate_genotyping_samples_tsv,
     validate_genotyping_variants_tsv,
-    validate_hmm_scores_tsv,
+    validate_hmm_orf_scores_tsv,
     validate_holdout_cases_tsv,
     validate_holdout_top_hits_tsv,
     validate_holdout_topk_tsv,
     validate_occurrences_tsv,
     validate_precursor_dataset_tsv,
     validate_probe_scores_tsv,
-    validate_ranked_candidates_tsv,
-    validate_rules_scores_tsv,
+    validate_retrieved_orfs_tsv,
 )
 from workflow.scripts.genotyping.common import parse_sample_bed_intervals
 
@@ -71,16 +69,16 @@ def _normalize_path(path: Any) -> str | None:
 
 def _subset_check(
     df: pd.DataFrame,
-    dataset_ids: set[str],
+    known_ids: set[str],
     column: str,
     label: str,
     failures: list[str],
 ) -> None:
     ids = set(df[column].astype(str).tolist())
-    extra = sorted(ids - dataset_ids)
+    extra = sorted(ids - known_ids)
     if extra:
         failures.append(
-            f"{label} contains candidate_ids not present in dataset: {extra[:5]}"
+            f"{label} contains ids not present in reference set: {extra[:5]}"
         )
 
 
@@ -113,52 +111,56 @@ def qc_validate(snakemake: Any) -> None:
     _safe_validate(
         "ranked",
         failures,
-        lambda: validate_ranked_candidates_tsv(
-            ranked[["candidate_id", "candidate_rank", "composite_score"]]
+        lambda: validate_retrieved_orfs_tsv(
+            ranked[
+                [
+                    "orf_id",
+                    "genome_id",
+                    "contig_id",
+                    "strand",
+                    "frame",
+                    "nt_start_orf",
+                    "nt_end_orf",
+                    "peptide_seq",
+                    "orf_retrieval_rank_within_genome",
+                    "retrieval_score",
+                ]
+            ]
         ),
     )
 
     if dataset["candidate_id"].duplicated().any():
         failures.append("dataset candidate_id values are not unique")
 
-    if ranked["candidate_id"].duplicated().any():
-        failures.append("ranked candidate_id values are not unique")
+    if ranked["orf_id"].duplicated().any():
+        failures.append("ranked orf_id values are not unique")
 
     dataset_ids = set(dataset["candidate_id"].astype(str).tolist())
-    ranked_ids = set(ranked["candidate_id"].astype(str).tolist())
-
-    extra_ranked = sorted(ranked_ids - dataset_ids)
-    if extra_ranked:
-        failures.append(
-            f"ranked output references unknown candidate_ids: {extra_ranked[:5]}"
-        )
+    ranked_ids = set(ranked["orf_id"].astype(str).tolist())
 
     esm_scores_df: pd.DataFrame | None = None
-    for key in ["hmm_tsv", "rules_tsv", "esm_tsv", "esm_hits_tsv"]:
+    scored_orf_ids: set[str] = set()
+    for key in ["hmm_tsv", "esm_tsv"]:
         score_df = _maybe_read_tsv(getattr(snakemake.input, key, None))
         if score_df is not None:
             if key == "hmm_tsv":
                 _safe_validate(
-                    "hmm_scores", failures, lambda: validate_hmm_scores_tsv(score_df)
-                )
-            elif key == "rules_tsv":
-                _safe_validate(
-                    "rules_scores",
+                    "hmm_orf_scores",
                     failures,
-                    lambda: validate_rules_scores_tsv(score_df),
+                    lambda: validate_hmm_orf_scores_tsv(score_df),
                 )
             elif key == "esm_tsv":
                 _safe_validate(
-                    "esm_scores", failures, lambda: validate_esm_scores_tsv(score_df)
+                    "esm_orf_scores",
+                    failures,
+                    lambda: validate_esm_orf_scores_tsv(score_df),
                 )
                 esm_scores_df = score_df
-            elif key == "esm_hits_tsv":
-                _safe_validate(
-                    "esm_retrieval_hits",
-                    failures,
-                    lambda: validate_esm_retrieval_hits_tsv(score_df),
-                )
-            _subset_check(score_df, dataset_ids, "candidate_id", key, failures)
+            scored_orf_ids.update(score_df["orf_id"].astype(str).tolist())
+
+    extra_ranked = sorted(ranked_ids - scored_orf_ids)
+    if extra_ranked:
+        failures.append(f"ranked output references unknown orf_ids: {extra_ranked[:5]}")
 
     embeddings_ids_path = getattr(snakemake.input, "embeddings_ids", None)
     embeddings_pt_path = getattr(snakemake.input, "embeddings_pt", None)
@@ -187,34 +189,6 @@ def qc_validate(snakemake: Any) -> None:
         _safe_validate(
             "occurrences", failures, lambda: validate_occurrences_tsv(occurrences)
         )
-        top_n = int(_required_param(snakemake.params, "top_n"))
-        ranked_sorted = ranked.sort_values(
-            ["candidate_rank", "candidate_id"], kind="mergesort"
-        )
-        top_ranked = ranked_sorted.head(top_n)
-        top_candidate_ids = top_ranked["candidate_id"].astype(str).tolist()
-        mapped = set(occurrences["candidate_id"].astype(str).tolist())
-        unmapped = [
-            candidate_id
-            for candidate_id in top_candidate_ids
-            if candidate_id not in mapped
-        ]
-        if unmapped and "unmapped_reason" in top_ranked.columns:
-            unresolved: list[str] = []
-            reason_map = dict(
-                zip(
-                    top_ranked["candidate_id"].astype(str),
-                    top_ranked["unmapped_reason"].fillna("").astype(str),
-                )
-            )
-            for candidate_id in unmapped:
-                if not reason_map[candidate_id].strip():
-                    unresolved.append(candidate_id)
-            unmapped = unresolved
-        if unmapped:
-            failures.append(
-                f"top ranked candidates missing mapping occurrences: {unmapped[:5]}"
-            )
 
     conservation = _maybe_read_tsv(getattr(snakemake.input, "conservation_tsv", None))
     conservation_n = int(len(conservation)) if conservation is not None else 0
@@ -232,7 +206,7 @@ def qc_validate(snakemake: Any) -> None:
             conservation_reference_ids = set()
         else:
             conservation_reference_ids = set(
-                esm_scores_df["candidate_id"].astype(str).tolist()
+                esm_scores_df["orf_id"].astype(str).tolist()
             )
     elif conservation_candidate_source != "ranking":
         failures.append(
@@ -263,7 +237,7 @@ def qc_validate(snakemake: Any) -> None:
         _subset_check(
             conservation,
             conservation_reference_ids,
-            "candidate_id",
+            "candidate_id" if "candidate_id" in conservation.columns else "orf_id",
             f"conservation_tsv (source={conservation_ref_label})",
             failures,
         )
@@ -300,7 +274,7 @@ def qc_validate(snakemake: Any) -> None:
         _subset_check(
             conservation_frameaware,
             conservation_reference_ids,
-            "candidate_id",
+            "candidate_id" if "candidate_id" in conservation_frameaware.columns else "orf_id",
             f"conservation_frameaware_tsv (source={conservation_ref_label})",
             failures,
         )

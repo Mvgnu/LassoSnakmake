@@ -1,7 +1,53 @@
+from pathlib import Path
+
 HMM_PROFILE_MODE = str(
     config.get("scoring", {}).get("hmm_profile_mode", "provided")
 ).strip().lower()
-HMM_BUILT_PROFILE = f"{OUTPUT_DIR}/scoring/candidate_profile.hmm"
+SCORING_REFERENCE_SOURCE = str(
+    config.get("scoring", {}).get("reference_source", "dataset")
+).strip().lower()
+HMM_BUILT_PROFILE = f"{OUTPUT_DIR}/scoring/reference_profile.hmm"
+SCORING_GENOME_IDS_TXT = f"{OUTPUT_DIR}/scoring/genome_ids.txt"
+
+
+checkpoint list_scoring_genomes:
+    input:
+        manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
+        contigs_tsv=f"{OUTPUT_DIR}/genomes/contigs.tsv",
+    output:
+        genome_ids_txt=SCORING_GENOME_IDS_TXT,
+    log:
+        "logs/scoring/list_scoring_genomes.log",
+    conda:
+        "../envs/core.yaml",
+    script:
+        "../scripts/scoring/list_scoring_genomes.py"
+
+
+def _scoring_genome_ids(_wildcards):
+    checkpoint_output = checkpoints.list_scoring_genomes.get().output.genome_ids_txt
+    genome_ids = [
+        line.strip()
+        for line in Path(str(checkpoint_output)).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    if not genome_ids:
+        raise ValueError("Scoring genome list is empty")
+    return genome_ids
+
+
+def _hmm_shards(wildcards):
+    return expand(
+        f"{OUTPUT_DIR}/scoring/shards/hmm/{{genome_id}}.tsv",
+        genome_id=_scoring_genome_ids(wildcards),
+    )
+
+
+def _esm_shards(wildcards):
+    return expand(
+        f"{OUTPUT_DIR}/scoring/shards/esm/{{genome_id}}.tsv",
+        genome_id=_scoring_genome_ids(wildcards),
+    )
 
 
 rule build_hmm_profile:
@@ -12,7 +58,6 @@ rule build_hmm_profile:
         else [],
         source_faa=lambda wc: config.get("scoring", {}).get("hmm_build_faa")
         if HMM_PROFILE_MODE == "build_from_fasta"
-        and config.get("scoring", {}).get("hmm_build_faa") not in {None, ""}
         else [],
     output:
         hmm=HMM_BUILT_PROFILE,
@@ -21,77 +66,66 @@ rule build_hmm_profile:
         hmmbuild_bin=config.get("scoring", {}).get("hmmbuild_bin", "hmmbuild"),
         mafft_bin=config.get("scoring", {}).get("mafft_bin", "mafft"),
     log:
-        "logs/build_hmm_profile.log",
+        "logs/scoring/build_hmm_profile.log",
     conda:
         "../envs/core.yaml",
     script:
         "../scripts/scoring/build_hmm.py"
 
 
-rule score_hmm:
+rule score_hmm_genome:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
-        dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv",
+        orfs_tsv=f"{OUTPUT_DIR}/orfs/orfs.tsv",
         hmm_profile=lambda wc: HMM_BUILT_PROFILE
         if HMM_PROFILE_MODE in {"build_from_dataset", "build_from_fasta"}
         else config.get("scoring", {}).get("hmm_profile", f"{INPUT_DIR}/classifier.hmm"),
     output:
-        tsv=f"{OUTPUT_DIR}/scoring/hmm_scores.tsv",
+        tsv=f"{OUTPUT_DIR}/scoring/shards/hmm/{{genome_id}}.tsv",
     params:
         evalue_cutoff=config.get("scoring", {}).get("hmm_evalue_cutoff", 0.01),
         hmmsearch_bin=config.get("scoring", {}).get("hmmsearch_bin", "hmmsearch"),
     log:
-        "logs/score_hmm.log",
+        "logs/scoring/hmm/{genome_id}.log",
     conda:
         "../envs/core.yaml",
     script:
         "../scripts/scoring/score_hmm.py"
 
 
-rule score_rules:
+rule merge_hmm_orf_scores:
     input:
-        manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
-        dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv",
+        shards=_hmm_shards,
     output:
-        tsv=f"{OUTPUT_DIR}/scoring/rules_scores.tsv",
+        tsv=f"{OUTPUT_DIR}/scoring/hmm_orf_scores.tsv",
     params:
-        rules_profile=config.get("scoring", {}).get("rules_profile", {}),
-        rules_profile_path=config.get("scoring", {}).get("rules_profile_path", None),
+        table_name="hmm_orf_scores",
     log:
-        "logs/score_rules.log",
+        "logs/scoring/merge_hmm_orf_scores.log",
     conda:
         "../envs/core.yaml",
     script:
-        "../scripts/scoring/score_rules.py"
+        "../scripts/scoring/merge_score_shards.py"
 
 
-rule score_esm:
+rule score_esm_genome:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
-        query_pt=f"{OUTPUT_DIR}/embeddings/candidate_embeddings.pt",
-        query_ids=f"{OUTPUT_DIR}/embeddings/candidate_ids.txt",
-        dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv",
-        orfs_tsv=lambda wc: f"{OUTPUT_DIR}/orfs/orfs.tsv"
-        if str(config.get("scoring", {}).get("esm_similarity_mode", "candidate_reference"))
-        == "orf_retrieval"
+        orfs_tsv=f"{OUTPUT_DIR}/orfs/orfs.tsv",
+        dataset_tsv=lambda wc: f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv"
+        if SCORING_REFERENCE_SOURCE == "dataset"
         else [],
+        reference_pt=lambda wc: f"{OUTPUT_DIR}/embeddings/candidate_embeddings.pt"
+        if SCORING_REFERENCE_SOURCE == "dataset"
+        else config.get("scoring", {}).get("esm_reference_pt"),
+        reference_ids=lambda wc: f"{OUTPUT_DIR}/embeddings/candidate_ids.txt"
+        if SCORING_REFERENCE_SOURCE == "dataset"
+        else config.get("scoring", {}).get("esm_reference_ids"),
     output:
-        tsv=f"{OUTPUT_DIR}/scoring/esm_scores.tsv",
-        hits_tsv=f"{OUTPUT_DIR}/scoring/esm_retrieval_top_hits.tsv",
+        tsv=f"{OUTPUT_DIR}/scoring/shards/esm/{{genome_id}}.tsv",
     params:
-        similarity_mode=config.get("scoring", {}).get(
-            "esm_similarity_mode", "candidate_reference"
-        ),
-        reference_mode=config.get("scoring", {}).get(
-            "esm_reference_mode", "dataset_reference"
-        ),
-        reference_pt=config.get("scoring", {}).get("esm_reference_pt", f"{INPUT_DIR}/holdout.pt"),
-        reference_ids=config.get("scoring", {}).get("esm_reference_ids", f"{INPUT_DIR}/holdout_ids.txt"),
+        reference_source=SCORING_REFERENCE_SOURCE,
         top_n=config.get("scoring", {}).get("esm_top_n", 5),
-        retrieval_scope=config.get("scoring", {}).get(
-            "esm_retrieval_scope", "same_genome"
-        ),
-        retrieval_top_k=config.get("scoring", {}).get("esm_retrieval_top_k", 50),
         model=config.get("embeddings", {}).get("model", "facebook/esm2_t6_8M_UR50D"),
         layer=config.get("embeddings", {}).get("layer", -1),
         max_residues=config.get("embeddings", {}).get("max_residues", 1022),
@@ -99,8 +133,23 @@ rule score_esm:
         device=config.get("embeddings", {}).get("device", "cpu"),
         score_batch_size=config.get("scoring", {}).get("esm_score_batch_size", 2048),
     log:
-        "logs/score_esm.log",
+        "logs/scoring/esm/{genome_id}.log",
     conda:
         "../envs/embeddings.yaml",
     script:
         "../scripts/scoring/score_esm.py"
+
+
+rule merge_esm_orf_scores:
+    input:
+        shards=_esm_shards,
+    output:
+        tsv=f"{OUTPUT_DIR}/scoring/esm_orf_scores.tsv",
+    params:
+        table_name="esm_orf_scores",
+    log:
+        "logs/scoring/merge_esm_orf_scores.log",
+    conda:
+        "../envs/core.yaml",
+    script:
+        "../scripts/scoring/merge_score_shards.py"

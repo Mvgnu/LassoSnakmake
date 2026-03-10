@@ -26,25 +26,28 @@ embeddings:
   enabled: false
 
 scoring:
-  enabled: false
-  hmm_enabled: false
-  rules_enabled: false
+  enabled: true
+  hmm_enabled: true
   esm_enabled: false
+  reference_source: "dataset"
+  hmm_profile_mode: "build_from_dataset"
 
 ranking:
   enabled: true
-  top_n: 0
-  min_rule_score: null
+  primary_score: "hmm_bitscore"
+  top_n_per_genome: 0
+  cluster_overlap_threshold: 0.8
   weights:
-    hmm_hit: 1.0
-    rule_score: 1.0
-    esm_similarity_score: 1.0
+    hmm_bitscore: 1.0
+    hmm_hit: 0.0
+    esm_similarity_score: 0.0
+    esm_top_n_mean_similarity: 0.0
 
 codon_usage:
   enabled: false
 
 conservation:
-  enabled: true
+  enabled: false
   candidate_source: "ranking"
   frameaware_enabled: false
   shuffle_iterations: 20
@@ -70,5 +73,5 @@ evaluation_holdout:
   window_nt: 500
   limit_gbks: 0
   limit_loci: 0
-  method: "identity_loo"
+  method: "esm_cosine_loo"
   cluster_hits: false

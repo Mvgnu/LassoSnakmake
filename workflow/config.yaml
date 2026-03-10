@@ -46,8 +46,8 @@ embeddings:
 scoring:
   enabled: true
   hmm_enabled: true
-  rules_enabled: false
   esm_enabled: true
+  reference_source: "dataset"  # dataset | validated_faa
   hmm_profile_mode: "build_from_dataset"  # provided | build_from_dataset | build_from_fasta
   hmm_profile: "input/classifier.hmm"
   hmm_build_faa: null
@@ -55,25 +55,22 @@ scoring:
   hmmsearch_bin: "hmmsearch"
   mafft_bin: "mafft"
   hmm_evalue_cutoff: 0.01
-  rules_profile: {}
-  rules_profile_path: null
-  esm_similarity_mode: "orf_retrieval"  # candidate_reference | orf_retrieval
-  esm_reference_mode: "dataset_reference"  # dataset_reference | external
   esm_reference_pt: null
   esm_reference_ids: null
+  esm_score_mode: "top_n_mean"  # best_similarity | top_n_mean
   esm_top_n: 5
-  esm_retrieval_scope: "same_genome"  # same_genome | all_orfs
-  esm_retrieval_top_k: 50
   esm_score_batch_size: 2048
 
 ranking:
   enabled: true
-  top_n: 0
-  min_rule_score: null
+  primary_score: "esm_top_n_mean_similarity"  # esm_similarity_score | esm_top_n_mean_similarity | hmm_bitscore | hmm_hit | composite
+  top_n_per_genome: 0
+  cluster_overlap_threshold: 0.8
   weights:
-    hmm_hit: 1.0
-    rule_score: 0.0
-    esm_similarity_score: 1.0
+    hmm_bitscore: 0.0
+    hmm_hit: 0.0
+    esm_similarity_score: 0.0
+    esm_top_n_mean_similarity: 1.0
 
 genotyping:
   enabled: false
@@ -207,6 +204,12 @@ evaluation_holdout:
   search_scope: "oracle_window"  # oracle_window | genome_wide
   limit_gbks: 0
   limit_loci: 0
-  method: "identity_loo"
+  method: "esm_cosine_loo"
   cluster_hits: false
   top_k_candidates: 10
+  reference_top_n: 5
+  model: "facebook/esm2_t6_8M_UR50D"
+  layer: -1
+  max_residues: 1022
+  chunk_overhang: 0
+  device: "cpu"

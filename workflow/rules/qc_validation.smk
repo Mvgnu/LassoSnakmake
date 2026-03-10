@@ -2,26 +2,18 @@ rule qc_validate:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
         dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv",
-        ranked_tsv=f"{OUTPUT_DIR}/scoring/ranked_candidates.tsv",
+        ranked_tsv=f"{OUTPUT_DIR}/scoring/retrieved_orfs.tsv",
         embeddings_ids=lambda wc: f"{OUTPUT_DIR}/embeddings/candidate_ids.txt"
         if config.get("embeddings", {}).get("enabled", False)
         else [],
         embeddings_pt=lambda wc: f"{OUTPUT_DIR}/embeddings/candidate_embeddings.pt"
         if config.get("embeddings", {}).get("enabled", False)
         else [],
-        hmm_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/hmm_scores.tsv"
+        hmm_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/hmm_orf_scores.tsv"
         if config.get("scoring", {}).get("enabled", True)
         and config.get("scoring", {}).get("hmm_enabled", False)
         else [],
-        rules_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/rules_scores.tsv"
-        if config.get("scoring", {}).get("enabled", True)
-        and config.get("scoring", {}).get("rules_enabled", False)
-        else [],
-        esm_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/esm_scores.tsv"
-        if config.get("scoring", {}).get("enabled", True)
-        and config.get("scoring", {}).get("esm_enabled", False)
-        else [],
-        esm_hits_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/esm_retrieval_top_hits.tsv"
+        esm_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/esm_orf_scores.tsv"
         if config.get("scoring", {}).get("enabled", True)
         and config.get("scoring", {}).get("esm_enabled", False)
         else [],
@@ -46,13 +38,13 @@ rule qc_validate:
         holdout_cases_tsv=lambda wc: f"{OUTPUT_DIR}/bench/holdout/holdout_cases.tsv"
         if config.get("evaluation_holdout", {}).get("enabled", False)
         else [],
-        holdout_topk_tsv=lambda wc: f"{OUTPUT_DIR}/bench/holdout/identity/holdout_topk.tsv"
+        holdout_topk_tsv=lambda wc: f"{OUTPUT_DIR}/bench/holdout/esm/holdout_topk.tsv"
         if config.get("evaluation_holdout", {}).get("enabled", False)
         else [],
-        holdout_top_hits_tsv=lambda wc: f"{OUTPUT_DIR}/bench/holdout/identity/holdout_top_hits.tsv"
+        holdout_top_hits_tsv=lambda wc: f"{OUTPUT_DIR}/bench/holdout/esm/holdout_top_hits.tsv"
         if config.get("evaluation_holdout", {}).get("enabled", False)
         else [],
-        holdout_summary_json=lambda wc: f"{OUTPUT_DIR}/bench/holdout/identity/holdout_summary.json"
+        holdout_summary_json=lambda wc: f"{OUTPUT_DIR}/bench/holdout/esm/holdout_summary.json"
         if config.get("evaluation_holdout", {}).get("enabled", False)
         else [],
         genotyping_samples_tsv=lambda wc: f"{OUTPUT_DIR}/genotyping/samples.normalized.tsv"

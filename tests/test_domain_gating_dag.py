@@ -38,11 +38,11 @@ def test_dag_resolves_when_mapping_and_conservation_disabled(tmp_path: Path) -> 
     _run_dryrun(cfg_path)
 
 
-def test_dag_resolves_when_scoring_disabled(tmp_path: Path) -> None:
+def test_dag_resolves_when_scoring_and_ranking_disabled(tmp_path: Path) -> None:
     cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
     cfg["output_dir"] = str(tmp_path / "out")
     cfg["scoring"]["enabled"] = False
-    cfg["ranking"]["enabled"] = True
+    cfg["ranking"]["enabled"] = False
 
     cfg_path = tmp_path / "config.yaml"
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
@@ -103,7 +103,7 @@ def test_dag_resolves_with_optional_evaluation_holdout(tmp_path: Path) -> None:
         "window_nt": 1000,
         "limit_gbks": 0,
         "limit_loci": 0,
-        "method": "identity_loo",
+        "method": "esm_cosine_loo",
     }
     cfg["qc_validation"]["enabled"] = False
 

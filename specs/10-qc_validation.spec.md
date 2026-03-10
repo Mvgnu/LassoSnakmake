@@ -34,20 +34,21 @@ status: "active"
 - Validates contracts across domain boundaries and produces a machine-readable report.
 
 ## Invariants (must check)
-- candidate_id uniqueness in dataset + ranked_candidates
+- candidate_id uniqueness in dataset
 - join integrity:
-  - scoring TSVs cover subset of dataset candidate_id
-  - ranking output only references dataset candidates
+  - ORF retrieval scoring TSVs cover subset of ORFs from `orfs.tsv`
+  - ranking output only references ORFs present in retrieval score TSVs
+  - merged ranking rows preserve per-genome rank contiguity (`orf_retrieval_rank_within_genome == 1..N` within each genome)
 - embeddings integrity:
   - len(candidate_ids.txt) == embeddings tensor M (if enabled)
 - mapping integrity:
-  - if peptide_mapping enabled, all top-N ranked candidates either:
+  - if peptide_mapping enabled, all top-N ranked candidates or retrieval-selected candidates either:
     - have >=1 occurrence, or
     - are explicitly marked as “unmapped” with reason
 - conservation integrity:
   - if enabled, metrics rows correspond to conservation candidate source set:
-    - ranked candidates when `conservation.candidate_source=ranking`
-    - ESM scores candidate set when `conservation.candidate_source=esm_scores`
+    - ranked retrieval ORFs/candidate-mapped peptides when `conservation.candidate_source=ranking`
+    - ESM retrieval-selected ORF set when `conservation.candidate_source=esm_scores`
   - if frameaware enabled, frameaware metrics rows follow the same source rule
   - if weighted null enabled, codon usage artifact passes contract validation and contains required genome profiles
 - genotyping integrity:

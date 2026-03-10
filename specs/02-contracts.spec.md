@@ -46,12 +46,13 @@ status: "active"
 - `orf_index` (TSV + SQLite)
 - `precursor_dataset.tsv`
 - `candidate_embeddings.pt` + `candidate_ids.txt`
-- `hmm_scores.tsv`, `rules_scores.tsv`, `esm_scores.tsv`
-- `esm_retrieval_top_hits.tsv` (when `scoring.esm_similarity_mode=orf_retrieval`)
+- `hmm_orf_scores.tsv`
+- `esm_orf_scores.tsv`
+- `retrieved_orfs.tsv`
+- `retrieved_orf_regions.tsv`
 - `probe/stochastic_probe_scores.tsv` (optional probe domain)
 - `bench/holdout_cases.tsv` (optional evaluation_holdout domain)
 - `bench/*/holdout_topk.tsv` + `bench/*/holdout_top_hits.tsv` + `bench/*/holdout_summary.json` (optional evaluation_holdout methods)
-- `ranked_candidates.tsv`
 - `candidate_occurrences.tsv` (peptide mapping output)
 - `mapping_queries.tsv` (`query_id + peptide_seq`, optional when `peptide_mapping.source=query`)
 - `genomes/cds.tsv` (canonical CDS coordinate metadata from genome_ingest)
@@ -70,4 +71,4 @@ status: "active"
 ## Test Strategy
 - Golden fixtures: small TSV rows validated by the contract functions.
 - Coordinate enforcement tests: reject 1-based, reject end<start, reject missing strand/frame.
-- Negative contract tests for rank contiguity, conservation p-value bounds, and manifest/QC required fields.
+- Negative contract tests for per-genome retrieval rank contiguity, conservation p-value bounds, and manifest/QC required fields.

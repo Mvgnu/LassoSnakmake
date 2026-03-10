@@ -150,13 +150,16 @@ def validate_holdout_summary(payload: dict[str, object]) -> None:
         "cluster_hits",
         "search_scope",
         "cases_evaluated",
+        "reference_top_n",
+        "model",
+        "layer",
         "ranking_topk",
     }
     missing_root = sorted(required_root - set(payload.keys()))
     if missing_root:
         raise ValueError(f"holdout_summary missing required keys: {missing_root}")
 
-    for key in ["method", "run_id", "config_hash"]:
+    for key in ["method", "run_id", "config_hash", "model"]:
         value = payload[key]
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"holdout_summary.{key} must be non-empty string")
@@ -164,6 +167,12 @@ def validate_holdout_summary(payload: dict[str, object]) -> None:
     cases_evaluated = payload["cases_evaluated"]
     if not isinstance(cases_evaluated, int) or cases_evaluated < 0:
         raise ValueError("holdout_summary.cases_evaluated must be int >= 0")
+    reference_top_n = payload["reference_top_n"]
+    if not isinstance(reference_top_n, int) or reference_top_n < 1:
+        raise ValueError("holdout_summary.reference_top_n must be int >= 1")
+    layer = payload["layer"]
+    if not isinstance(layer, int):
+        raise ValueError("holdout_summary.layer must be int")
     if not isinstance(payload["cluster_hits"], bool):
         raise ValueError("holdout_summary.cluster_hits must be bool")
     search_scope = payload["search_scope"]

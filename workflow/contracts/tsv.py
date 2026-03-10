@@ -139,6 +139,54 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "candidate_id",
         "esm_similarity_score",
     ),
+    "hmm_orf_scores": (
+        "orf_id",
+        "genome_id",
+        "contig_id",
+        "strand",
+        "frame",
+        "nt_start_orf",
+        "nt_end_orf",
+        "peptide_seq",
+        "hmm_hit",
+        "hmm_evalue",
+        "hmm_bitscore",
+    ),
+    "esm_orf_scores": (
+        "orf_id",
+        "genome_id",
+        "contig_id",
+        "strand",
+        "frame",
+        "nt_start_orf",
+        "nt_end_orf",
+        "peptide_seq",
+        "esm_similarity_score",
+        "esm_best_match_id",
+        "esm_top_n_mean_similarity",
+    ),
+    "retrieved_orfs": (
+        "orf_id",
+        "genome_id",
+        "contig_id",
+        "strand",
+        "frame",
+        "nt_start_orf",
+        "nt_end_orf",
+        "peptide_seq",
+        "orf_retrieval_rank_within_genome",
+        "retrieval_score",
+    ),
+    "retrieved_orf_regions": (
+        "region_cluster_id",
+        "genome_id",
+        "contig_id",
+        "nt_start_region",
+        "nt_end_region",
+        "representative_orf_id",
+        "representative_retrieval_score",
+        "cluster_size",
+    ),
     "esm_retrieval_hits": (
         "candidate_id",
         "candidate_genome_id",
@@ -186,6 +234,7 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "candidate_orf_id",
         "candidate_peptide_seq",
         "candidate_score",
+        "candidate_top_n_mean_similarity",
         "is_holdout",
     ),
     "genotyping_samples": (
@@ -556,6 +605,52 @@ def validate_esm_scores_tsv(df: pd.DataFrame) -> None:
     _ensure_sorted(df, ["candidate_id"])
 
 
+def validate_hmm_orf_scores_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "hmm_orf_scores")
+    if df["orf_id"].duplicated().any():
+        raise ValueError("orf_id must be unique in hmm_orf_scores")
+    _validate_strand_frame(df)
+    _validate_coords(df, "nt_start_orf", "nt_end_orf")
+    _ensure_sorted(df, ["genome_id", "contig_id", "nt_start_orf", "orf_id"])
+
+
+def validate_esm_orf_scores_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "esm_orf_scores")
+    if df["orf_id"].duplicated().any():
+        raise ValueError("orf_id must be unique in esm_orf_scores")
+    _validate_strand_frame(df)
+    _validate_coords(df, "nt_start_orf", "nt_end_orf")
+    _ensure_sorted(df, ["genome_id", "contig_id", "nt_start_orf", "orf_id"])
+
+
+def validate_retrieved_orfs_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "retrieved_orfs")
+    if df["orf_id"].duplicated().any():
+        raise ValueError("orf_id must be unique in retrieved_orfs")
+    _validate_strand_frame(df)
+    _validate_coords(df, "nt_start_orf", "nt_end_orf")
+    for genome_id, subset in df.groupby(df["genome_id"].astype(str), sort=False):
+        ranks = subset["orf_retrieval_rank_within_genome"].astype(int).tolist()
+        expected = list(range(1, len(subset) + 1))
+        if ranks != expected:
+            raise ValueError(
+                "orf_retrieval_rank_within_genome must be contiguous 1..N within "
+                f"genome_id={genome_id}"
+            )
+    _ensure_sorted(df, ["genome_id", "orf_retrieval_rank_within_genome", "orf_id"])
+
+
+def validate_retrieved_orf_regions_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "retrieved_orf_regions")
+    if df["region_cluster_id"].duplicated().any():
+        raise ValueError("region_cluster_id must be unique in retrieved_orf_regions")
+    _validate_coords(df, "nt_start_region", "nt_end_region")
+    cluster_sizes = pd.to_numeric(df["cluster_size"], errors="coerce")
+    if cluster_sizes.isna().any() or (cluster_sizes.astype(int) < 1).any():
+        raise ValueError("cluster_size must be integer >= 1 in retrieved_orf_regions")
+    _ensure_sorted(df, ["genome_id", "contig_id", "nt_start_region", "region_cluster_id"])
+
+
 def validate_esm_retrieval_hits_tsv(df: pd.DataFrame) -> None:
     validate_columns(df, "esm_retrieval_hits")
     if df[["candidate_id", "hit_rank"]].duplicated().any():
@@ -655,6 +750,11 @@ def validate_holdout_top_hits_tsv(df: pd.DataFrame) -> None:
     scores = pd.to_numeric(df["candidate_score"], errors="coerce")
     if scores.isna().any():
         raise ValueError("candidate_score must be numeric in holdout top hits")
+    top_n_scores = pd.to_numeric(df["candidate_top_n_mean_similarity"], errors="coerce")
+    if top_n_scores.isna().any():
+        raise ValueError(
+            "candidate_top_n_mean_similarity must be numeric in holdout top hits"
+        )
     flags = pd.to_numeric(df["is_holdout"], errors="coerce")
     if flags.isna().any():
         raise ValueError("is_holdout must be numeric in holdout top hits")

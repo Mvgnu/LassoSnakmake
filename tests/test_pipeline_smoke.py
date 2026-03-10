@@ -60,19 +60,19 @@ def test_smoke_pipeline_reports_ok(smoke_run: Path) -> None:
     assert qc_report["ok"] is True
 
     dataset = pd.read_csv(smoke_run / "candidates/precursor_dataset.tsv", sep="\t")
-    ranked = pd.read_csv(smoke_run / "scoring/ranked_candidates.tsv", sep="\t")
+    ranked = pd.read_csv(smoke_run / "scoring/retrieved_orfs.tsv", sep="\t")
 
     assert len(dataset) > 0
-    assert set(ranked["candidate_id"]).issubset(set(dataset["candidate_id"]))
+    assert len(ranked) > 0
 
 
 def test_smoke_deterministic_candidate_order(smoke_run: Path) -> None:
-    ranked_first = pd.read_csv(smoke_run / "scoring/ranked_candidates.tsv", sep="\t")
+    ranked_first = pd.read_csv(smoke_run / "scoring/retrieved_orfs.tsv", sep="\t")
 
-    _run_snakemake("tests/tmp/smoke_output/scoring/ranked_candidates.tsv")
-    ranked_second = pd.read_csv(smoke_run / "scoring/ranked_candidates.tsv", sep="\t")
+    _run_snakemake("tests/tmp/smoke_output/scoring/retrieved_orfs.tsv")
+    ranked_second = pd.read_csv(smoke_run / "scoring/retrieved_orfs.tsv", sep="\t")
 
-    assert ranked_first["candidate_id"].tolist() == ranked_second["candidate_id"].tolist()
+    assert ranked_first["orf_id"].tolist() == ranked_second["orf_id"].tolist()
 
 
 def test_mapping_contract_behavior(smoke_run: Path) -> None:

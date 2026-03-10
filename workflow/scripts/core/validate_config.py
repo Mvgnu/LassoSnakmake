@@ -98,7 +98,8 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
     required_if_enabled = {
         "genome_ingest": ["orf_harvesting", "dataset", "peptide_mapping", "conservation", "evaluation_holdout", "codon_usage"],
         "orf_harvesting": ["dataset", "peptide_mapping", "probe_validation", "evaluation_holdout"],
-        "dataset": ["ranking", "embeddings", "scoring", "qc_validation"],
+        "dataset": ["embeddings", "qc_validation"],
+        "scoring": ["ranking"],
         "ranking": ["reporting", "qc_validation"],
     }
 
@@ -177,6 +178,7 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
     if isinstance(scoring_cfg, dict):
         scoring_enabled = bool(scoring_cfg.get("enabled", True))
         hmm_enabled = bool(scoring_cfg.get("hmm_enabled", False))
+        reference_source = str(scoring_cfg.get("reference_source", "dataset")).strip()
         hmm_mode = str(scoring_cfg.get("hmm_profile_mode", "provided"))
         if scoring_enabled and hmm_enabled:
             if hmm_mode == "provided":
@@ -202,53 +204,36 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
                     f"'{hmm_mode}'"
                 )
 
-        if bool(scoring_cfg.get("esm_enabled", False)) and not _enabled(
-            config, "embeddings", default=False
-        ):
-            raise ValueError(
-                "Invalid config: 'scoring.esm_enabled=true' requires 'embeddings.enabled=true'"
-            )
         if scoring_enabled and bool(scoring_cfg.get("esm_enabled", False)):
-            esm_similarity_mode = str(
-                scoring_cfg.get("esm_similarity_mode", "candidate_reference")
-            ).strip()
-            if esm_similarity_mode == "orf_retrieval":
-                if not _enabled(config, "orf_harvesting", default=False):
-                    raise ValueError(
-                        "Invalid config: 'scoring.esm_similarity_mode=orf_retrieval' "
-                        "requires 'orf_harvesting.enabled=true'"
-                    )
-            elif esm_similarity_mode != "candidate_reference":
+            if not _enabled(config, "orf_harvesting", default=False):
                 raise ValueError(
-                    "Invalid config: unsupported 'scoring.esm_similarity_mode' value "
-                    f"'{esm_similarity_mode}'"
+                    "Invalid config: 'scoring.esm_enabled=true' requires 'orf_harvesting.enabled=true'"
                 )
-
-            esm_mode = str(
-                scoring_cfg.get("esm_reference_mode", "dataset_reference")
-            ).strip()
-            if esm_similarity_mode == "candidate_reference":
-                if esm_mode == "dataset_reference":
-                    if not _enabled(config, "dataset", default=False):
-                        raise ValueError(
-                            "Invalid config: 'scoring.esm_reference_mode=dataset_reference' requires 'dataset.enabled=true'"
-                        )
-                elif esm_mode == "external":
-                    ref_pt = scoring_cfg.get("esm_reference_pt")
-                    ref_ids = scoring_cfg.get("esm_reference_ids")
-                    if ref_pt is None or str(ref_pt).strip() == "":
-                        raise ValueError(
-                            "Invalid config: 'scoring.esm_reference_mode=external' requires non-empty 'scoring.esm_reference_pt'"
-                        )
-                    if ref_ids is None or str(ref_ids).strip() == "":
-                        raise ValueError(
-                            "Invalid config: 'scoring.esm_reference_mode=external' requires non-empty 'scoring.esm_reference_ids'"
-                        )
-                else:
+            if reference_source == "dataset":
+                if not _enabled(config, "dataset", default=False):
                     raise ValueError(
-                        "Invalid config: unsupported 'scoring.esm_reference_mode' value "
-                        f"'{esm_mode}'"
+                        "Invalid config: 'scoring.reference_source=dataset' requires 'dataset.enabled=true'"
                     )
+                if not _enabled(config, "embeddings", default=False):
+                    raise ValueError(
+                        "Invalid config: 'scoring.reference_source=dataset' requires 'embeddings.enabled=true'"
+                    )
+            elif reference_source == "validated_faa":
+                ref_pt = scoring_cfg.get("esm_reference_pt")
+                ref_ids = scoring_cfg.get("esm_reference_ids")
+                if ref_pt is None or str(ref_pt).strip() == "":
+                    raise ValueError(
+                        "Invalid config: 'scoring.reference_source=validated_faa' requires non-empty 'scoring.esm_reference_pt'"
+                    )
+                if ref_ids is None or str(ref_ids).strip() == "":
+                    raise ValueError(
+                        "Invalid config: 'scoring.reference_source=validated_faa' requires non-empty 'scoring.esm_reference_ids'"
+                    )
+            else:
+                raise ValueError(
+                    "Invalid config: unsupported 'scoring.reference_source' value "
+                    f"'{reference_source}'"
+                )
 
     probe_cfg = config.get("probe_validation", {})
     if isinstance(probe_cfg, dict) and bool(probe_cfg.get("enabled", False)):
@@ -284,9 +269,20 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
         truth_source = str(eval_cfg.get("truth_source", "validated_faa"))
         search_scope = str(eval_cfg.get("search_scope", "oracle_window"))
         top_k_candidates = int(eval_cfg.get("top_k_candidates", 10))
+        reference_top_n = int(eval_cfg.get("reference_top_n", 5))
+        method = str(eval_cfg.get("method", "esm_cosine_loo"))
         if top_k_candidates < 1:
             raise ValueError(
                 "Invalid config: 'evaluation_holdout.top_k_candidates' must be >= 1"
+            )
+        if reference_top_n < 1:
+            raise ValueError(
+                "Invalid config: 'evaluation_holdout.reference_top_n' must be >= 1"
+            )
+        if method != "esm_cosine_loo":
+            raise ValueError(
+                "Invalid config: unsupported 'evaluation_holdout.method' value "
+                f"'{method}'"
             )
         if truth_source == "validated_faa":
             validated_faa = eval_cfg.get("validated_faa")

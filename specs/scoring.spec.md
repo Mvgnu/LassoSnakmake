@@ -1,39 +1,46 @@
 ---
 name: "scoring"
-description: "Multi-modal scoring (HMM, rules, ESM similarity) emitting candidate_id-keyed TSVs"
+description: "Reference-family retrieval scoring over genome ORFs using HMM and ESM"
 paths:
   current:
     - "workflow/rules/scoring.smk"
+    - "workflow/scripts/scoring/common.py"
+    - "workflow/scripts/scoring/list_scoring_genomes.py"
+    - "workflow/scripts/scoring/merge_score_shards.py"
     - "workflow/scripts/scoring/build_hmm.py"
     - "workflow/scripts/scoring/score_hmm.py"
-    - "workflow/scripts/scoring/score_rules.py"
     - "workflow/scripts/scoring/score_esm.py"
   target:
     - "workflow/rules/scoring.smk"
+    - "workflow/scripts/scoring/common.py"
+    - "workflow/scripts/scoring/list_scoring_genomes.py"
+    - "workflow/scripts/scoring/merge_score_shards.py"
     - "workflow/scripts/scoring/build_hmm.py"
     - "workflow/scripts/scoring/score_hmm.py"
-    - "workflow/scripts/scoring/score_rules.py"
     - "workflow/scripts/scoring/score_esm.py"
 exports:
-  - "output/scoring/candidate_profile.hmm (optional; when scoring.hmm_profile_mode != provided)"
-  - "output/scoring/hmm_scores.tsv"
-  - "output/scoring/rules_scores.tsv"
-  - "output/scoring/esm_scores.tsv"
-  - "output/scoring/esm_retrieval_top_hits.tsv"
+  - "output/scoring/reference_profile.hmm (optional; when scoring.hmm_profile_mode != provided)"
+  - "output/scoring/hmm_orf_scores.tsv"
+  - "output/scoring/esm_orf_scores.tsv"
 consumes:
   - "dataset TSV/FASTA"
   - "embeddings outputs (if enabled)"
-  - "orf_harvesting.output/orfs/orfs.tsv (when scoring.esm_similarity_mode=orf_retrieval)"
+  - "orf_harvesting.output/orfs/orfs.tsv"
   - "input/classifier.hmm (provided mode)"
   - "config.scoring.hmm_build_faa (build_from_fasta mode)"
-  - "input/holdout.pt + holdout_ids.txt (only when scoring.esm_reference_mode=external)"
-  - "optional rules profile: scoring.rules_profile_path (JSON/YAML)"
 verification:
-  - "snakemake -n output/scoring/rules_scores.tsv"
+  - "snakemake -n output/scoring/esm_orf_scores.tsv"
 status: "active"
 ---
 
 # Scoring Domain (v2)
+
+## Scope
+- Build a validated reference family from known peptides:
+  - dataset candidates and/or validated FASTA
+- Score every ORF in each genome against that reference family.
+- Emit modality-specific retrieval scores over the ORF search space.
+- Do not rank known candidates here; the scored entity in this domain is the ORF.
 
 ## Invariants
 - HMM profile source is explicit and config-gated:
@@ -43,43 +50,46 @@ status: "active"
 - HMM profile builds are deterministic:
   - candidate ordering is stable (`candidate_id` sort for dataset mode)
   - MAFFT/HMMER calls are run in single-thread deterministic mode.
-- HMM scoring uses real `hmmsearch` against candidate peptide FASTA:
-  - per-candidate best full-sequence hit (`--tblout`) is selected deterministically (bitscore desc, evalue asc tie-break)
+- Retrieval scoring is genome-scoped:
+  - one scoring job is emitted per `genome_id` for HMM retrieval
+  - one scoring job is emitted per `genome_id` for ESM retrieval
+  - canonical merged TSVs are concatenated deterministically after per-genome jobs complete
+- HMM retrieval uses real `hmmsearch` against ORF peptide FASTA for each genome:
+  - every ORF in the genome is scored against the reference-family HMM
+  - per-ORF best full-sequence hit (`--tblout`) is selected deterministically (bitscore desc, evalue asc tie-break)
   - `hmm_hit` is thresholded by `scoring.hmm_evalue_cutoff`
   - `hmm_evalue` and `hmm_bitscore` carry the best hit statistics when present
-- Every emitted TSV includes:
-  - candidate_id (primary key)
-  - score columns with stable names
-- ESM scoring emits:
-  - `esm_similarity_score` (best single cosine hit)
-  - `esm_best_match_id`
-  - `esm_top_n_mean_similarity` (grouped by `locus=` when present in reference IDs)
+- ESM retrieval uses the validated/dataset family as the reference bank and ORFs as queries:
+  - each ORF receives:
+    - `esm_similarity_score` (best single cosine hit against the reference bank)
+    - `esm_best_match_id`
+    - `esm_top_n_mean_similarity`
+  - `esm_top_n_mean_similarity` must match the original grouped Top-N mean logic from `scoring-and-benching/embedding_scoring.py`:
+    - requires `locus=`-groupable reference IDs
+    - collapses multiple variants from the same locus by per-query max before averaging top-N groups
   - score matrix batching is explicit via `scoring.esm_score_batch_size` (no hidden script fallback)
-  - `scoring.esm_similarity_mode=candidate_reference`:
-    - `scoring.esm_reference_mode=dataset_reference`: reference bank is in-DAG from dataset/embeddings, self-match excluded
-    - `scoring.esm_reference_mode=external`: hard-fail when reference artifacts are missing; zero-score fallback is forbidden
-  - `scoring.esm_similarity_mode=orf_retrieval`:
-    - reference bank is ORF universe from `output/orfs/orfs.tsv`
-    - retrieval scope is explicit via `scoring.esm_retrieval_scope in {same_genome, all_orfs}`
-    - per-candidate Top-K retrieval rows are emitted in `esm_retrieval_top_hits.tsv`
-    - `esm_scores.tsv` is derived from retrieval hits (`best` and `top_n` mean)
-- Scripts must never reorder candidates nondeterministically:
-  - output sorted by candidate_id
+- Every emitted TSV is ORF-keyed and deterministic:
+  - primary key is `orf_id`
+  - merged outputs are sorted by `(genome_id, contig_id, nt_start_orf, orf_id)`
+- Scoring does not perform region clustering:
+  - clustering of overlapping hits is a downstream ranking concern
 - Gating:
   - scoring submodules can be independently disabled
-  - if disabled, file is not required by ranking (ranking must tolerate missing inputs)
-- Rules scoring remains deterministic and now supports profile-driven constraints via:
-  - `scoring.rules_profile` (inline dict)
-  - `scoring.rules_profile_path` (JSON/YAML file)
-  - output contract unchanged: `candidate_id`, `rule_score`, `rule_failed_constraints`, `rule_pass`
+  - if disabled, the corresponding modality columns are absent from downstream retrieval ranking
 
-## Porting Notes vs Root Rule Engine
-- Root code (`scoring-and-benching/prediction.py`) uses a richer cleavage-site rule engine with orientation-aware scoring.
-- Current pipeline `score_rules.py` is intentionally lightweight/portable and profile-driven; it does not yet replicate full predictor orientation logic.
-- Keep this difference explicit in downstream interpretation; ranking currently consumes `rule_score` as a scalar filter/signal.
+## Config Surface
+- `scoring.reference_source`:
+  - `dataset` (default): build the reference family from `precursor_dataset.tsv` / embeddings
+  - `validated_faa`: build the reference family from an explicit FASTA
+- `scoring.hmm_profile_mode` controls how the HMM reference is built or provided.
+- `scoring.esm_score_mode` selects the primary ESM retrieval metric recorded for downstream ranking:
+  - `best_similarity`
+  - `top_n_mean`
+- `scoring.esm_top_n` controls grouped Top-N mean computation.
+- `scoring.esm_score_batch_size` controls batched cosine computation against the reference bank.
 
 ## Test Strategy
-- Fixture run produces at least one row per candidate when scoring enabled.
-- ESM tests assert grouped Top-N locus scoring behavior.
-- Rules tests assert profile constraints and pass/fail semantics.
-- HMM build tests assert both dataset and external FASTA modes produce deterministic profile artifacts and are consumed by `score_hmm`.
+- Fixture run produces at least one scored ORF row per genome when scoring enabled.
+- ESM tests assert grouped Top-N locus scoring behavior against ORF queries.
+- HMM tests assert ORF-universe scoring against a reference-family profile.
+- Merge tests assert per-genome score shards concatenate into deterministically sorted canonical TSVs.

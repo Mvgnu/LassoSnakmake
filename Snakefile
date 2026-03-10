@@ -139,7 +139,8 @@ def all_targets() -> list[str]:
         targets.append(f"{OUTPUT_DIR}/orfs/orf_summary.tsv")
         targets.append(f"{OUTPUT_DIR}/orfs/interesting_orfs.tsv")
     if domain_enabled("ranking", True):
-        targets.append(f"{OUTPUT_DIR}/scoring/ranked_candidates.tsv")
+        targets.append(f"{OUTPUT_DIR}/scoring/retrieved_orfs.tsv")
+        targets.append(f"{OUTPUT_DIR}/scoring/retrieved_orf_regions.tsv")
     if domain_enabled("peptide_mapping", True):
         targets.append(f"{OUTPUT_DIR}/mapping/candidate_occurrences.tsv")
     if domain_enabled("conservation", True):

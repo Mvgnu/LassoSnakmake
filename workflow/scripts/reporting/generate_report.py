@@ -7,7 +7,7 @@ import pandas as pd
 from workflow.contracts.json_contracts import validate_qc_report
 from workflow.contracts.tsv import (
     validate_conservation_metrics_tsv,
-    validate_ranked_candidates_tsv,
+    validate_retrieved_orfs_tsv,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -34,10 +34,23 @@ def build_report(
     qc_json: Path | None = None,
 ) -> None:
     ranked = pd.read_csv(ranked_tsv, sep="\t").sort_values(
-        ["candidate_rank", "candidate_id"], kind="mergesort"
+        ["genome_id", "orf_retrieval_rank_within_genome", "orf_id"], kind="mergesort"
     )
-    validate_ranked_candidates_tsv(
-        ranked[["candidate_id", "candidate_rank", "composite_score"]]
+    validate_retrieved_orfs_tsv(
+        ranked[
+            [
+                "orf_id",
+                "genome_id",
+                "contig_id",
+                "strand",
+                "frame",
+                "nt_start_orf",
+                "nt_end_orf",
+                "peptide_seq",
+                "orf_retrieval_rank_within_genome",
+                "retrieval_score",
+            ]
+        ]
     )
     if int(top_n) > 0:
         ranked = ranked.head(int(top_n))
@@ -63,7 +76,7 @@ def build_report(
         keep = [
             column
             for column in [
-                "candidate_id",
+                "orf_id",
                 "observed_recurrence",
                 "observed_identity",
                 "p_value",
@@ -72,7 +85,7 @@ def build_report(
             if column in conservation.columns
         ]
         if keep:
-            summary = summary.merge(conservation[keep], on="candidate_id", how="left")
+            summary = summary.merge(conservation[keep], on="orf_id", how="left")
 
     qc = None
     if qc_json and qc_json.exists():
@@ -112,7 +125,7 @@ def build_report(
         f"<h1>{title}</h1>"
         f"<section><p>Rows: {len(summary)}</p></section>"
         f"{qc_banner}"
-        f"<section><h2>Top Candidates</h2>{table_html}</section>"
+        f"<section><h2>Top Retrieved ORFs</h2>{table_html}</section>"
         "</body></html>"
     )
     out_summary_html.write_text(html, encoding="utf-8")

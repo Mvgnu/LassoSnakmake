@@ -69,5 +69,5 @@ evaluation_holdout:
   window_nt: 500
   limit_gbks: 0
   limit_loci: 0
-  method: "identity_loo"
+  method: "esm_cosine_loo"
   cluster_hits: false

@@ -45,13 +45,11 @@ pipeline e2e verifiable and reproducible.
    - Computes ESM embeddings with deterministic ordering + metadata.
    - Includes native long-sequence chunking/masking utility (`workflow/scripts/embeddings/esm_long_embedder.py`).
 10. `scoring` (`workflow/rules/scoring.smk`):
-   - Multi-modal scoring (HMM / rules / ESM similarity) emitting contract TSVs keyed by candidate_id.
-   - ESM supports optional ORF-universe retrieval mode with Top-K hit export (`output/scoring/esm_retrieval_top_hits.tsv`).
-   - Supports optional deterministic HMM profile construction from dataset candidates or external FASTA before HMM scoring.
-   - ESM scoring includes grouped Top-N mean by `locus=` reference metadata.
-   - Rules scoring supports profile-driven constraints (`scoring.rules_profile` / `scoring.rules_profile_path`).
+   - Builds or consumes the validated reference family (dataset / validated FASTA).
+   - Scores every ORF in each genome against that reference family using HMM and/or ESM retrieval.
+   - Emits deterministic ORF-keyed score shards per genome plus canonical merged TSVs (`hmm_orf_scores.tsv`, `esm_orf_scores.tsv`).
 11. `ranking` (`workflow/rules/ranking.smk`):
-   - Joins scoring tables, applies configurable weights/filters, emits ranked candidates with stable tie-breaks.
+   - Joins ORF retrieval score tables, emits per-genome ranked ORFs, and clusters overlapping hits into genomic regions for downstream inspection.
 12. `codon_usage` (`workflow/rules/codon_usage.smk`, optional):
    - Builds organism-derived codon-usage probability profiles from configured basis (`cds` via ingest `cds.tsv` or `six_frame_highconf` via ORFs).
    - Exports deterministic `codon_usage.json` consumed by weighted conservation nulls.
@@ -90,8 +88,8 @@ pipeline e2e verifiable and reproducible.
 - Scripts must validate inputs/outputs using `contracts` helpers.
 
 ### R3: Stable IDs
-- `candidate_id` is a stable primary key across dataset → embeddings → scoring → ranking → conservation.
-- `orf_id` and `peptide_hash` are stable across orf_harvesting + peptide_mapping.
+- `candidate_id` is a stable primary key across dataset → embeddings → conservation.
+- `orf_id` and `peptide_hash` are stable across orf_harvesting + peptide_mapping + retrieval scoring/ranking.
 
 ### R4: Coordinate conventions (non-negotiable)
 - Nucleotide coordinates are **0-based, half-open**: `[nt_start, nt_end)`, in **forward contig coordinates**.
