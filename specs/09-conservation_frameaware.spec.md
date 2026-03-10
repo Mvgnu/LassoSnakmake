@@ -38,6 +38,9 @@ status: "active"
 ## Invariants
 - Candidate selection source is explicit via `conservation.candidate_source`:
   - `ranking` or `esm_scores`.
+- Candidate selection breadth is explicit:
+  - `conservation.selection_scope=global` selects the global top `conservation.top_n`
+  - `conservation.selection_scope=per_genome` selects the top `conservation.top_n` within each genome
 - Uses real coordinates from `candidate_occurrences.tsv` and contig FASTA.
 - Applies frame-aware translation with configured `genetic_table` (default 11).
 - Frame semantics are explicit:

@@ -17,6 +17,17 @@ def _write_fasta(path: Path, entries: list[tuple[str, str]]) -> None:
             handle.write(f">{name}\n{seq}\n")
 
 
+def _write_dataset(path: Path) -> None:
+    pd.DataFrame(
+        [
+            {"candidate_id": "c1", "peptide_seq": "MAE", "genome_id": "g1", "contig_id": "g1::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nterm_extension_aa": 0, "cterm_extension_aa": 0, "anchor_id": "a1", "nt_start_window": 0, "nt_end_window": 9, "source_locus_id": "o1"},
+            {"candidate_id": "c2", "peptide_seq": "MAE", "genome_id": "g1", "contig_id": "g1::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nterm_extension_aa": 0, "cterm_extension_aa": 0, "anchor_id": "a1", "nt_start_window": 0, "nt_end_window": 9, "source_locus_id": "o2"},
+            {"candidate_id": "c3", "peptide_seq": "MAE", "genome_id": "g2", "contig_id": "g2::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nterm_extension_aa": 0, "cterm_extension_aa": 0, "anchor_id": "a2", "nt_start_window": 0, "nt_end_window": 9, "source_locus_id": "o3"},
+            {"candidate_id": "c4", "peptide_seq": "MAE", "genome_id": "g2", "contig_id": "g2::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nterm_extension_aa": 0, "cterm_extension_aa": 0, "anchor_id": "a2", "nt_start_window": 0, "nt_end_window": 9, "source_locus_id": "o4"},
+        ]
+    ).to_csv(path, sep="\t", index=False)
+
+
 def test_synonymous_shuffle_preserves_translation() -> None:
     dna = "ATGGCTGAA"  # M A E
     codon_to_aa, aa_to_codons = codon_maps_for_table(11)
@@ -176,7 +187,7 @@ def test_conservation_deterministic_with_seed(tmp_path: Path) -> None:
     assert int(df1.iloc[0]["null_N"]) == 20
     assert (
         df1.iloc[0]["notes"]
-        == "synonymous_codon_shuffle_table11:within_aa_permutation:candidate_source=ranking"
+        == "synonymous_codon_shuffle_table11:within_aa_permutation:candidate_source=ranking:selection_scope=global"
     )
 
 
@@ -515,3 +526,95 @@ def test_conservation_can_select_candidates_from_esm_scores(tmp_path: Path) -> N
     out = pd.read_csv(out_tsv, sep="\t")
     assert out["candidate_id"].tolist() == ["c2"]
     assert "candidate_source=esm_scores" in str(out.iloc[0]["notes"])
+    assert "selection_scope=global" in str(out.iloc[0]["notes"])
+
+
+def test_conservation_can_select_top_n_per_genome_from_ranking(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "dataset.tsv"
+    ranked_path = tmp_path / "ranked.tsv"
+    occurrences_path = tmp_path / "occurrences.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "cons.tsv"
+
+    _write_dataset(dataset_path)
+    pd.DataFrame(
+        [
+            {"candidate_id": "c1", "candidate_rank": 1, "composite_score": 0.95},
+            {"candidate_id": "c3", "candidate_rank": 2, "composite_score": 0.94},
+            {"candidate_id": "c2", "candidate_rank": 3, "composite_score": 0.93},
+            {"candidate_id": "c4", "candidate_rank": 4, "composite_score": 0.92},
+        ]
+    ).to_csv(ranked_path, sep="\t", index=False)
+    pd.DataFrame(
+        [
+            {"candidate_id": "c1", "peptide_seq": "MAE", "peptide_hash": "h1", "genome_id": "g1", "contig_id": "g1::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nt_start_orf": 0, "nt_end_orf": 9, "orf_type": "full", "has_start_codon": True, "start_codon_triplet": "ATG", "start_codon_nt_pos": 0, "orf_id": "o1"},
+            {"candidate_id": "c2", "peptide_seq": "MAE", "peptide_hash": "h2", "genome_id": "g1", "contig_id": "g1::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nt_start_orf": 0, "nt_end_orf": 9, "orf_type": "full", "has_start_codon": True, "start_codon_triplet": "ATG", "start_codon_nt_pos": 0, "orf_id": "o2"},
+            {"candidate_id": "c3", "peptide_seq": "MAE", "peptide_hash": "h3", "genome_id": "g2", "contig_id": "g2::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nt_start_orf": 0, "nt_end_orf": 9, "orf_type": "full", "has_start_codon": True, "start_codon_triplet": "ATG", "start_codon_nt_pos": 0, "orf_id": "o3"},
+            {"candidate_id": "c4", "peptide_seq": "MAE", "peptide_hash": "h4", "genome_id": "g2", "contig_id": "g2::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nt_start_orf": 0, "nt_end_orf": 9, "orf_type": "full", "has_start_codon": True, "start_codon_triplet": "ATG", "start_codon_nt_pos": 0, "orf_id": "o4"},
+        ]
+    ).to_csv(occurrences_path, sep="\t", index=False)
+    _write_fasta(contigs_fna, [("g1::c1", "ATGGCTGAA"), ("g2::c1", "ATGGCTGAA")])
+
+    run_conservation(
+        ranked_path,
+        occurrences_path,
+        contigs_fna,
+        out_tsv,
+        shuffle_iterations=5,
+        top_n=1,
+        seed=42,
+        dataset_tsv=dataset_path,
+        selection_scope="per_genome",
+    )
+
+    out = pd.read_csv(out_tsv, sep="\t")
+    assert out["candidate_id"].tolist() == ["c1", "c3"]
+    assert all("selection_scope=per_genome" in str(note) for note in out["notes"].tolist())
+
+
+def test_conservation_can_select_top_n_per_genome_from_esm_scores(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "dataset.tsv"
+    ranked_path = tmp_path / "ranked.tsv"
+    esm_scores_path = tmp_path / "esm_scores.tsv"
+    occurrences_path = tmp_path / "occurrences.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "cons.tsv"
+
+    _write_dataset(dataset_path)
+    pd.DataFrame(
+        [{"candidate_id": "c1", "candidate_rank": 1, "composite_score": 0.99}]
+    ).to_csv(ranked_path, sep="\t", index=False)
+    pd.DataFrame(
+        [
+            {"candidate_id": "c1", "esm_similarity_score": 0.8},
+            {"candidate_id": "c2", "esm_similarity_score": 0.7},
+            {"candidate_id": "c3", "esm_similarity_score": 0.9},
+            {"candidate_id": "c4", "esm_similarity_score": 0.1},
+        ]
+    ).to_csv(esm_scores_path, sep="\t", index=False)
+    pd.DataFrame(
+        [
+            {"candidate_id": "c1", "peptide_seq": "MAE", "peptide_hash": "h1", "genome_id": "g1", "contig_id": "g1::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nt_start_orf": 0, "nt_end_orf": 9, "orf_type": "full", "has_start_codon": True, "start_codon_triplet": "ATG", "start_codon_nt_pos": 0, "orf_id": "o1"},
+            {"candidate_id": "c2", "peptide_seq": "MAE", "peptide_hash": "h2", "genome_id": "g1", "contig_id": "g1::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nt_start_orf": 0, "nt_end_orf": 9, "orf_type": "full", "has_start_codon": True, "start_codon_triplet": "ATG", "start_codon_nt_pos": 0, "orf_id": "o2"},
+            {"candidate_id": "c3", "peptide_seq": "MAE", "peptide_hash": "h3", "genome_id": "g2", "contig_id": "g2::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nt_start_orf": 0, "nt_end_orf": 9, "orf_type": "full", "has_start_codon": True, "start_codon_triplet": "ATG", "start_codon_nt_pos": 0, "orf_id": "o3"},
+            {"candidate_id": "c4", "peptide_seq": "MAE", "peptide_hash": "h4", "genome_id": "g2", "contig_id": "g2::c1", "strand": "+", "frame": 0, "nt_start_core": 0, "nt_end_core": 9, "nt_start_orf": 0, "nt_end_orf": 9, "orf_type": "full", "has_start_codon": True, "start_codon_triplet": "ATG", "start_codon_nt_pos": 0, "orf_id": "o4"},
+        ]
+    ).to_csv(occurrences_path, sep="\t", index=False)
+    _write_fasta(contigs_fna, [("g1::c1", "ATGGCTGAA"), ("g2::c1", "ATGGCTGAA")])
+
+    run_conservation(
+        ranked_path,
+        occurrences_path,
+        contigs_fna,
+        out_tsv,
+        shuffle_iterations=5,
+        top_n=1,
+        seed=42,
+        candidate_source="esm_scores",
+        esm_scores_tsv=esm_scores_path,
+        dataset_tsv=dataset_path,
+        selection_scope="per_genome",
+    )
+
+    out = pd.read_csv(out_tsv, sep="\t")
+    assert out["candidate_id"].tolist() == ["c1", "c3"]

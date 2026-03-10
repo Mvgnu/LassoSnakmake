@@ -169,11 +169,15 @@ def run_conservation_frameaware(
     genetic_table: int = DEFAULT_GENETIC_TABLE,
     candidate_source: str = "ranking",
     esm_scores_tsv: Path | None = None,
+    dataset_tsv: Path | None = None,
+    selection_scope: str = "global",
 ) -> None:
     ranked = _select_conservation_candidates(
         ranked_tsv=ranked_tsv,
         esm_scores_tsv=esm_scores_tsv,
+        dataset_tsv=dataset_tsv,
         candidate_source=candidate_source,
+        selection_scope=selection_scope,
         top_n=int(top_n),
     )
     occurrences = pd.read_csv(occurrences_tsv, sep="\t")
@@ -326,7 +330,7 @@ def run_conservation_frameaware(
         notes = (
             f"frameaware_translation_table{int(genetic_table)}:{shuffle_mode}:frame_offset_0based:"
             f"stop_handling=trim_terminal_stop:null_basis={null_basis}:"
-            f"candidate_source={source_norm}"
+            f"candidate_source={source_norm}:selection_scope={selection_scope}"
         )
         if str(null_basis).strip().lower() == "frame_agnostic_other_frames":
             notes = (
@@ -415,19 +419,21 @@ if "snakemake" in globals():
         codon_usage_path = None
 
     run_conservation_frameaware(
-        _optional_input_path(getattr(snakemake.input, "ranked_tsv", None)),
-        Path(snakemake.input.occurrences_tsv),
-        Path(snakemake.input.contigs_fna),
-        Path(snakemake.output.tsv),
-        int(snakemake.params.shuffle_iterations),
-        int(snakemake.params.top_n),
-        int(snakemake.params.seed),
-        str(snakemake.params.shuffle_mode),
-        codon_usage_path,
-        str(snakemake.params.codon_usage_scope),
-        str(snakemake.params.null_basis),
-        str(snakemake.params.other_frame_selection),
-        int(snakemake.params.genetic_table),
-        str(snakemake.params.candidate_source),
-        _optional_input_path(getattr(snakemake.input, "esm_tsv", None)),
+        ranked_tsv=_optional_input_path(getattr(snakemake.input, "ranked_tsv", None)),
+        occurrences_tsv=Path(snakemake.input.occurrences_tsv),
+        contigs_fna=Path(snakemake.input.contigs_fna),
+        out_tsv=Path(snakemake.output.tsv),
+        shuffle_iterations=int(snakemake.params.shuffle_iterations),
+        top_n=int(snakemake.params.top_n),
+        seed=int(snakemake.params.seed),
+        shuffle_mode=str(snakemake.params.shuffle_mode),
+        codon_usage_json=codon_usage_path,
+        codon_usage_scope=str(snakemake.params.codon_usage_scope),
+        null_basis=str(snakemake.params.null_basis),
+        other_frame_selection=str(snakemake.params.other_frame_selection),
+        genetic_table=int(snakemake.params.genetic_table),
+        candidate_source=str(snakemake.params.candidate_source),
+        esm_scores_tsv=_optional_input_path(getattr(snakemake.input, "esm_tsv", None)),
+        dataset_tsv=Path(snakemake.input.dataset_tsv),
+        selection_scope=str(snakemake.params.selection_scope),
     )

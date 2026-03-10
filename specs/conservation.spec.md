@@ -30,6 +30,9 @@ status: "active"
 - For top candidates selected by `conservation.candidate_source`:
   - `ranking`: use `ranked_candidates.tsv`
   - `esm_scores`: use `esm_scores.tsv` sorted by `esm_similarity_score` desc, tie-break `candidate_id`
+  - selection breadth is explicit:
+    - `conservation.selection_scope=global`: take the global top `conservation.top_n`
+    - `conservation.selection_scope=per_genome`: take the top `conservation.top_n` within each genome
   1) gather all genomic occurrences (across genomes/frames) from peptide_mapping
   2) compute observed conservation/recurrence metrics
   3) compute empirical null distribution via synonymous codon shuffling
@@ -64,6 +67,9 @@ status: "active"
       - `conservation.codon_usage_basis in {cds, six_frame_highconf}`
       - `conservation.codon_usage_pseudocount` controls smoothing in codon_usage artifact creation
   - emit N, mean, std, pvalue, zscore
+- Selection is deterministic:
+  - global selection sorts by the chosen source metric with stable tie-breaks
+  - per-genome selection sorts within genome first, then emits the concatenated selected set in deterministic `(genome_id, source_rank, candidate_id)` order
 
 ## Output Contract: conservation_metrics.tsv
 Required columns:

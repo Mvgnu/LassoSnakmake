@@ -15,6 +15,7 @@ from workflow.contracts.tsv import (
     validate_conservation_metrics_tsv,
     validate_esm_scores_tsv,
     validate_occurrences_tsv,
+    validate_precursor_dataset_tsv,
     validate_ranked_candidates_tsv,
 )
 from workflow.scripts.utils.translation import (
@@ -186,10 +187,32 @@ def _core_dna(row: pd.Series, contigs: dict[str, str]) -> str:
 def _select_conservation_candidates(
     ranked_tsv: Path | None,
     esm_scores_tsv: Path | None,
+    dataset_tsv: Path | None,
     candidate_source: str,
+    selection_scope: str,
     top_n: int,
 ) -> pd.DataFrame:
     source_norm = str(candidate_source).strip().lower()
+    scope_norm = str(selection_scope).strip().lower()
+    if scope_norm not in {"global", "per_genome"}:
+        raise ValueError(
+            "Unsupported conservation.selection_scope "
+            f"'{selection_scope}' (expected global|per_genome)"
+        )
+    candidate_genomes: pd.DataFrame | None = None
+    if scope_norm == "per_genome":
+        if dataset_tsv is None:
+            raise ValueError(
+                "conservation.selection_scope=per_genome requires precursor_dataset.tsv input"
+            )
+        dataset = pd.read_csv(dataset_tsv, sep="\t")
+        validate_precursor_dataset_tsv(dataset)
+        candidate_genomes = (
+            dataset[["candidate_id", "genome_id"]]
+            .astype(str)
+            .drop_duplicates()
+            .sort_values(["candidate_id"], kind="mergesort")
+        )
     if source_norm == "ranking":
         if ranked_tsv is None:
             raise ValueError(
@@ -202,8 +225,18 @@ def _select_conservation_candidates(
         ranked = ranked.sort_values(
             ["candidate_rank", "candidate_id"], kind="mergesort"
         ).reset_index(drop=True)
-        if top_n > 0:
-            ranked = ranked.head(int(top_n)).copy()
+        if scope_norm == "global":
+            if top_n > 0:
+                ranked = ranked.head(int(top_n)).copy()
+        else:
+            assert candidate_genomes is not None
+            ranked = ranked.merge(candidate_genomes, on="candidate_id", how="left")
+            ranked = ranked.groupby("genome_id", sort=True, group_keys=False).head(
+                int(top_n)
+            )
+            ranked = ranked.sort_values(
+                ["genome_id", "candidate_rank", "candidate_id"], kind="mergesort"
+            ).reset_index(drop=True)
         return ranked[["candidate_id", "candidate_rank", "composite_score"]].copy()
 
     if source_norm == "esm_scores":
@@ -222,8 +255,20 @@ def _select_conservation_candidates(
             .reset_index(drop=True)
             .copy()
         )
-        if top_n > 0:
-            ranked = ranked.head(int(top_n)).copy()
+        if scope_norm == "global":
+            if top_n > 0:
+                ranked = ranked.head(int(top_n)).copy()
+        else:
+            assert candidate_genomes is not None
+            ranked = ranked.merge(candidate_genomes, on="candidate_id", how="left")
+            ranked = ranked.groupby("genome_id", sort=True, group_keys=False).head(
+                int(top_n)
+            )
+            ranked = ranked.sort_values(
+                ["genome_id", "esm_similarity_score", "candidate_id"],
+                ascending=[True, False, True],
+                kind="mergesort",
+            ).reset_index(drop=True)
         ranked["candidate_rank"] = np.arange(1, len(ranked) + 1, dtype=int)
         ranked["composite_score"] = ranked["esm_similarity_score"].astype(float)
         return ranked[["candidate_id", "candidate_rank", "composite_score"]].copy()
@@ -248,11 +293,15 @@ def run_conservation(
     genetic_table: int = DEFAULT_GENETIC_TABLE,
     candidate_source: str = "ranking",
     esm_scores_tsv: Path | None = None,
+    dataset_tsv: Path | None = None,
+    selection_scope: str = "global",
 ) -> None:
     ranked = _select_conservation_candidates(
         ranked_tsv=ranked_tsv,
         esm_scores_tsv=esm_scores_tsv,
+        dataset_tsv=dataset_tsv,
         candidate_source=candidate_source,
+        selection_scope=selection_scope,
         top_n=int(top_n),
     )
     occurrences = pd.read_csv(occurrences_tsv, sep="\t")
@@ -368,7 +417,7 @@ def run_conservation(
 
         notes = (
             f"synonymous_codon_shuffle_table{int(genetic_table)}:{shuffle_mode}:"
-            f"candidate_source={source_norm}"
+            f"candidate_source={source_norm}:selection_scope={selection_scope}"
         )
         if mode_norm == "weighted_synonymous_replacement":
             notes = f"{notes}:scope={weighted_scope}:basis={weighted_basis}"
@@ -453,17 +502,19 @@ if "snakemake" in globals():
         codon_usage_path = None
 
     run_conservation(
-        _optional_input_path(getattr(snakemake.input, "ranked_tsv", None)),
-        Path(snakemake.input.occurrences_tsv),
-        Path(snakemake.input.contigs_fna),
-        Path(snakemake.output.tsv),
-        int(snakemake.params.shuffle_iterations),
-        int(snakemake.params.top_n),
-        int(snakemake.params.seed),
-        str(snakemake.params.shuffle_mode),
-        codon_usage_path,
-        str(snakemake.params.codon_usage_scope),
-        int(snakemake.params.genetic_table),
-        str(snakemake.params.candidate_source),
-        _optional_input_path(getattr(snakemake.input, "esm_tsv", None)),
+        ranked_tsv=_optional_input_path(getattr(snakemake.input, "ranked_tsv", None)),
+        occurrences_tsv=Path(snakemake.input.occurrences_tsv),
+        contigs_fna=Path(snakemake.input.contigs_fna),
+        out_tsv=Path(snakemake.output.tsv),
+        shuffle_iterations=int(snakemake.params.shuffle_iterations),
+        top_n=int(snakemake.params.top_n),
+        seed=int(snakemake.params.seed),
+        shuffle_mode=str(snakemake.params.shuffle_mode),
+        codon_usage_json=codon_usage_path,
+        codon_usage_scope=str(snakemake.params.codon_usage_scope),
+        genetic_table=int(snakemake.params.genetic_table),
+        candidate_source=str(snakemake.params.candidate_source),
+        esm_scores_tsv=_optional_input_path(getattr(snakemake.input, "esm_tsv", None)),
+        dataset_tsv=Path(snakemake.input.dataset_tsv),
+        selection_scope=str(snakemake.params.selection_scope),
     )

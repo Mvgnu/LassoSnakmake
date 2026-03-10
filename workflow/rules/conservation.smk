@@ -1,6 +1,7 @@
 rule check_conservation:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
+        dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv",
         ranked_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/ranked_candidates.tsv"
         if str(config.get("conservation", {}).get("candidate_source", "ranking"))
         == "ranking"
@@ -23,6 +24,7 @@ rule check_conservation:
     params:
         shuffle_iterations=config.get("conservation", {}).get("shuffle_iterations", 50),
         top_n=config.get("conservation", {}).get("top_n", 50),
+        selection_scope=config.get("conservation", {}).get("selection_scope", "global"),
         seed=config.get("seed", 42),
         genetic_table=config.get("genetic_table", 11),
         shuffle_mode=config.get("conservation", {}).get("shuffle_mode", "within_aa_permutation"),
@@ -39,6 +41,7 @@ rule check_conservation:
 rule check_conservation_frameaware:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
+        dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv",
         ranked_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/ranked_candidates.tsv"
         if str(config.get("conservation", {}).get("candidate_source", "ranking"))
         == "ranking"
@@ -61,6 +64,7 @@ rule check_conservation_frameaware:
     params:
         shuffle_iterations=config.get("conservation", {}).get("shuffle_iterations", 50),
         top_n=config.get("conservation", {}).get("top_n", 50),
+        selection_scope=config.get("conservation", {}).get("selection_scope", "global"),
         seed=config.get("seed", 42),
         genetic_table=config.get("genetic_table", 11),
         shuffle_mode=config.get("conservation", {}).get("shuffle_mode", "within_aa_permutation"),

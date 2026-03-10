@@ -549,6 +549,10 @@ properties:
         type: str
         default: "ranking"
         enum: ["ranking", "esm_scores"]
+      selection_scope:
+        type: str
+        default: "global"
+        enum: ["global", "per_genome"]
       frameaware_enabled:
         type: bool
         default: false

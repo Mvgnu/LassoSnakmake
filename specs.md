@@ -86,7 +86,8 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 - Candidate source into null analysis is explicit:
   - `conservation.candidate_source=ranking` uses the ranked retrieval output.
   - `conservation.candidate_source=esm_scores` uses the ESM ORF retrieval output ordered by configured retrieval metric.
-  - `conservation.top_n` applies to the selected scored/ranked ORF set.
+  - `conservation.selection_scope=global` applies `conservation.top_n` globally.
+  - `conservation.selection_scope=per_genome` applies `conservation.top_n` within each genome before null analysis.
 - `within_aa_permutation` (default): preserves per-AA codon multiset.
 - `synonymous_replacement`: uniform synonymous replacement.
 - `weighted_synonymous_replacement` (opt-in): weighted synonymous replacement from `codon_usage.json`.
