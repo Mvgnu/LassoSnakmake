@@ -102,32 +102,48 @@ def _required_param(params: Any, name: str) -> Any:
 def qc_validate(snakemake: Any) -> None:
     manifest_path = Path(snakemake.input.manifest)
     dataset = pd.read_csv(snakemake.input.dataset_tsv, sep="\t")
-    ranked = pd.read_csv(snakemake.input.ranked_tsv, sep="\t")
+    ranked = _maybe_read_tsv(getattr(snakemake.input, "ranked_tsv", None))
+    if ranked is None:
+        ranked = pd.DataFrame(
+            columns=[
+                "orf_id",
+                "genome_id",
+                "contig_id",
+                "strand",
+                "frame",
+                "nt_start_orf",
+                "nt_end_orf",
+                "peptide_seq",
+                "orf_retrieval_rank_within_genome",
+                "retrieval_score",
+            ]
+        )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     validate_run_manifest(manifest)
 
     failures: list[str] = []
     _safe_validate("dataset", failures, lambda: validate_precursor_dataset_tsv(dataset))
-    _safe_validate(
-        "ranked",
-        failures,
-        lambda: validate_retrieved_orfs_tsv(
-            ranked[
-                [
-                    "orf_id",
-                    "genome_id",
-                    "contig_id",
-                    "strand",
-                    "frame",
-                    "nt_start_orf",
-                    "nt_end_orf",
-                    "peptide_seq",
-                    "orf_retrieval_rank_within_genome",
-                    "retrieval_score",
+    if not ranked.empty:
+        _safe_validate(
+            "ranked",
+            failures,
+            lambda: validate_retrieved_orfs_tsv(
+                ranked[
+                    [
+                        "orf_id",
+                        "genome_id",
+                        "contig_id",
+                        "strand",
+                        "frame",
+                        "nt_start_orf",
+                        "nt_end_orf",
+                        "peptide_seq",
+                        "orf_retrieval_rank_within_genome",
+                        "retrieval_score",
+                    ]
                 ]
-            ]
-        ),
-    )
+            ),
+        )
 
     if dataset["candidate_id"].duplicated().any():
         failures.append("dataset candidate_id values are not unique")
@@ -135,7 +151,6 @@ def qc_validate(snakemake: Any) -> None:
     if ranked["orf_id"].duplicated().any():
         failures.append("ranked orf_id values are not unique")
 
-    dataset_ids = set(dataset["candidate_id"].astype(str).tolist())
     ranked_ids = set(ranked["orf_id"].astype(str).tolist())
 
     esm_scores_df: pd.DataFrame | None = None
@@ -192,26 +207,26 @@ def qc_validate(snakemake: Any) -> None:
 
     conservation = _maybe_read_tsv(getattr(snakemake.input, "conservation_tsv", None))
     conservation_n = int(len(conservation)) if conservation is not None else 0
-    conservation_candidate_source = str(
-        _required_param(snakemake.params, "conservation_candidate_source")
+    conservation_selection_source = str(
+        _required_param(snakemake.params, "conservation_selection_source")
     ).strip()
     conservation_reference_ids = ranked_ids
     conservation_ref_label = "ranked"
-    if conservation_candidate_source == "esm_scores":
+    if conservation_selection_source == "esm_orf_scores":
         conservation_ref_label = "esm_tsv"
         if esm_scores_df is None:
             failures.append(
-                "conservation candidate_source=esm_scores but esm_tsv was not provided"
+                "conservation selection_source=esm_orf_scores but esm_tsv was not provided"
             )
             conservation_reference_ids = set()
         else:
             conservation_reference_ids = set(
                 esm_scores_df["orf_id"].astype(str).tolist()
             )
-    elif conservation_candidate_source != "ranking":
+    elif conservation_selection_source != "ranking":
         failures.append(
-            "Unsupported conservation candidate source in QC validation: "
-            f"{conservation_candidate_source}"
+            "Unsupported conservation selection source in QC validation: "
+            f"{conservation_selection_source}"
         )
         conservation_reference_ids = set()
 
@@ -222,7 +237,10 @@ def qc_validate(snakemake: Any) -> None:
             lambda: validate_conservation_metrics_tsv(
                 conservation[
                     [
-                        "candidate_id",
+                        "orf_id",
+                        "peptide_hash",
+                        "genome_id",
+                        "contig_id",
                         "observed_recurrence",
                         "observed_identity",
                         "null_N",
@@ -237,7 +255,7 @@ def qc_validate(snakemake: Any) -> None:
         _subset_check(
             conservation,
             conservation_reference_ids,
-            "candidate_id" if "candidate_id" in conservation.columns else "orf_id",
+            "orf_id",
             f"conservation_tsv (source={conservation_ref_label})",
             failures,
         )
@@ -255,7 +273,10 @@ def qc_validate(snakemake: Any) -> None:
             lambda: validate_conservation_frameaware_tsv(
                 conservation_frameaware[
                     [
-                        "candidate_id",
+                        "orf_id",
+                        "peptide_hash",
+                        "genome_id",
+                        "contig_id",
                         "observed_recurrence",
                         "observed_survival",
                         "observed_identity",
@@ -274,7 +295,7 @@ def qc_validate(snakemake: Any) -> None:
         _subset_check(
             conservation_frameaware,
             conservation_reference_ids,
-            "candidate_id" if "candidate_id" in conservation_frameaware.columns else "orf_id",
+            "orf_id",
             f"conservation_frameaware_tsv (source={conservation_ref_label})",
             failures,
         )

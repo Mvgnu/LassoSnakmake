@@ -2,7 +2,9 @@ rule qc_validate:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
         dataset_tsv=f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv",
-        ranked_tsv=f"{OUTPUT_DIR}/scoring/retrieved_orfs.tsv",
+        ranked_tsv=lambda wc: f"{OUTPUT_DIR}/scoring/retrieved_orfs.tsv"
+        if config.get("ranking", {}).get("enabled", True)
+        else [],
         embeddings_ids=lambda wc: f"{OUTPUT_DIR}/embeddings/candidate_ids.txt"
         if config.get("embeddings", {}).get("enabled", False)
         else [],
@@ -106,8 +108,8 @@ rule qc_validate:
         report=f"{OUTPUT_DIR}/qc/qc_report.json",
     params:
         top_n=config.get("qc_validation", {}).get("top_n", 25),
-        conservation_candidate_source=config.get("conservation", {}).get(
-            "candidate_source", "ranking"
+        conservation_selection_source=config.get("conservation", {}).get(
+            "selection_source", "ranking"
         ),
     log:
         "logs/qc_validate.log",

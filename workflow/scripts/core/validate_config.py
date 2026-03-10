@@ -97,7 +97,7 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
 
     required_if_enabled = {
         "genome_ingest": ["orf_harvesting", "dataset", "peptide_mapping", "conservation", "evaluation_holdout", "codon_usage"],
-        "orf_harvesting": ["dataset", "peptide_mapping", "probe_validation", "evaluation_holdout"],
+        "orf_harvesting": ["dataset", "peptide_mapping", "probe_validation", "evaluation_holdout", "conservation"],
         "dataset": ["embeddings", "qc_validation"],
         "scoring": ["ranking"],
         "ranking": ["reporting", "qc_validation"],
@@ -111,12 +111,6 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
                     f"Invalid config: '{dependent}.enabled' requires '{prerequisite}.enabled=true'"
                 )
 
-    if _enabled(config, "conservation", default=False) and not _enabled(
-        config, "peptide_mapping", default=False
-    ):
-        raise ValueError(
-            "Invalid config: 'conservation.enabled' requires 'peptide_mapping.enabled=true'"
-        )
     conservation_cfg = config.get("conservation", {})
     if isinstance(conservation_cfg, dict) and bool(conservation_cfg.get("frameaware_enabled", False)):
         if not _enabled(config, "conservation", default=False):
@@ -131,15 +125,15 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
                     "Invalid config: 'conservation.shuffle_mode=weighted_synonymous_replacement' requires 'codon_usage.enabled=true'"
                 )
         if _enabled(config, "conservation", default=False):
-            candidate_source = str(
-                conservation_cfg.get("candidate_source", "ranking")
+            selection_source = str(
+                conservation_cfg.get("selection_source", "ranking")
             ).strip()
-            if candidate_source == "ranking":
+            if selection_source == "ranking":
                 if not _enabled(config, "ranking", default=False):
                     raise ValueError(
-                        "Invalid config: 'conservation.candidate_source=ranking' requires 'ranking.enabled=true'"
+                        "Invalid config: 'conservation.selection_source=ranking' requires 'ranking.enabled=true'"
                     )
-            elif candidate_source == "esm_scores":
+            elif selection_source == "esm_orf_scores":
                 scoring_cfg = config.get("scoring", {})
                 scoring_enabled = (
                     isinstance(scoring_cfg, dict)
@@ -151,13 +145,13 @@ def _validate_domain_dependencies(config: dict[str, Any]) -> None:
                 )
                 if not scoring_enabled or not esm_enabled:
                     raise ValueError(
-                        "Invalid config: 'conservation.candidate_source=esm_scores' requires "
+                        "Invalid config: 'conservation.selection_source=esm_orf_scores' requires "
                         "'scoring.enabled=true' and 'scoring.esm_enabled=true'"
                     )
             else:
                 raise ValueError(
-                    "Invalid config: unsupported 'conservation.candidate_source' value "
-                    f"'{candidate_source}'"
+                    "Invalid config: unsupported 'conservation.selection_source' value "
+                    f"'{selection_source}'"
                 )
 
     peptide_cfg = config.get("peptide_mapping", {})

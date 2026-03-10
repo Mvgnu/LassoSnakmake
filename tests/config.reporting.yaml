@@ -45,7 +45,7 @@ codon_usage:
 
 conservation:
   enabled: true
-  candidate_source: "ranking"
+  selection_source: "ranking"
   frameaware_enabled: false
   shuffle_iterations: 20
   shuffle_mode: "within_aa_permutation"

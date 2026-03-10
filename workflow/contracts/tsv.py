@@ -100,7 +100,10 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "composite_score",
     ),
     "conservation": (
-        "candidate_id",
+        "orf_id",
+        "peptide_hash",
+        "genome_id",
+        "contig_id",
         "observed_recurrence",
         "observed_identity",
         "null_N",
@@ -110,7 +113,10 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "z_score",
     ),
     "conservation_frameaware": (
-        "candidate_id",
+        "orf_id",
+        "peptide_hash",
+        "genome_id",
+        "contig_id",
         "observed_recurrence",
         "observed_survival",
         "observed_identity",
@@ -557,8 +563,8 @@ def validate_ranked_candidates_tsv(df: pd.DataFrame) -> None:
 
 def validate_conservation_metrics_tsv(df: pd.DataFrame) -> None:
     validate_columns(df, "conservation")
-    if df["candidate_id"].duplicated().any():
-        raise ValueError("candidate_id must be unique in conservation metrics")
+    if df["orf_id"].duplicated().any():
+        raise ValueError("orf_id must be unique in conservation metrics")
     if (df["null_N"].astype(int) < 1).any():
         raise ValueError("null_N must be >= 1 for all conservation rows")
     p_values = pd.to_numeric(df["p_value"], errors="coerce")
@@ -566,13 +572,13 @@ def validate_conservation_metrics_tsv(df: pd.DataFrame) -> None:
         raise ValueError("p_value must be numeric for all conservation rows")
     if ((p_values < 0.0) | (p_values > 1.0)).any():
         raise ValueError("p_value must be within [0, 1]")
-    _ensure_sorted(df, ["candidate_id"])
+    _ensure_sorted(df, ["genome_id", "orf_id"])
 
 
 def validate_conservation_frameaware_tsv(df: pd.DataFrame) -> None:
     validate_columns(df, "conservation_frameaware")
-    if df["candidate_id"].duplicated().any():
-        raise ValueError("candidate_id must be unique in conservation frameaware metrics")
+    if df["orf_id"].duplicated().any():
+        raise ValueError("orf_id must be unique in conservation frameaware metrics")
     if (df["null_N"].astype(int) < 1).any():
         raise ValueError("null_N must be >= 1 for all frameaware conservation rows")
     for p_col in ["p_survival", "p_identity"]:
@@ -581,7 +587,7 @@ def validate_conservation_frameaware_tsv(df: pd.DataFrame) -> None:
             raise ValueError(f"{p_col} must be numeric for all frameaware conservation rows")
         if ((p_values < 0.0) | (p_values > 1.0)).any():
             raise ValueError(f"{p_col} must be within [0, 1]")
-    _ensure_sorted(df, ["candidate_id"])
+    _ensure_sorted(df, ["genome_id", "orf_id"])
 
 
 def validate_hmm_scores_tsv(df: pd.DataFrame) -> None:

@@ -54,13 +54,13 @@ pipeline e2e verifiable and reproducible.
    - Builds organism-derived codon-usage probability profiles from configured basis (`cds` via ingest `cds.tsv` or `six_frame_highconf` via ORFs).
    - Exports deterministic `codon_usage.json` consumed by weighted conservation nulls.
 13. `conservation` (`workflow/rules/conservation.smk`):
-   - Empirical null distributions (codon shuffles) + cross-genome mapping from peptide_mapping outputs.
-   - Candidate selection source is config-driven (`conservation.candidate_source`): ranking output or ESM score Top-N.
+   - Empirical null distributions (codon shuffles) + cross-genome recurrence from exact peptide-hash matches in the ORF universe.
+   - ORF selection source is config-driven (`conservation.selection_source`): ranked retrieval output or raw ESM ORF score Top-N.
    - Default null shuffle mode preserves per-AA codon multisets (`within_aa_permutation`), with explicit fallback mode (`synonymous_replacement`).
    - Optional weighted null (`weighted_synonymous_replacement`) consumes codon usage profiles with explicit scope (`per_genome` or `global`).
 14. `conservation_frameaware` (`workflow/scripts/conservation/check_conservation_frameaware.py`, optional):
    - Optional frame-aware translated survival/identity metrics in a separate output contract.
-   - Uses explicit 0-based frame offsets, fixed terminal-stop trimming (internal stops rejected), and configurable null basis (`conservation.frameaware_null_basis`).
+   - Uses ORF-local frame semantics (selected frame `0`, alternative frames `1/2`), fixed terminal-stop trimming (internal stops rejected), and configurable null basis (`conservation.frameaware_null_basis`).
 15. `probe_validation` (`workflow/rules/probe_validation.smk`, optional):
    - Optional stochastic probe benchmark (positives vs sampled ORF decoys) with pluggable embedding backend.
 16. `evaluation_holdout` (`workflow/rules/evaluation_holdout.smk`, optional):
@@ -88,7 +88,8 @@ pipeline e2e verifiable and reproducible.
 - Scripts must validate inputs/outputs using `contracts` helpers.
 
 ### R3: Stable IDs
-- `candidate_id` is a stable primary key across dataset → embeddings → conservation.
+- `candidate_id` is a stable primary key across dataset → embeddings.
+- `orf_id` is a stable primary key across retrieval scoring → ranking → conservation.
 - `orf_id` and `peptide_hash` are stable across orf_harvesting + peptide_mapping + retrieval scoring/ranking.
 
 ### R4: Coordinate conventions (non-negotiable)

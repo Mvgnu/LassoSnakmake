@@ -64,7 +64,8 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 ## Non-Negotiable Invariants
 - Config gating must not break DAG resolution.
 - IDs are stable:
-  - `candidate_id` across dataset, embeddings, and conservation selection
+- `candidate_id` across dataset and embeddings
+- `orf_id` across retrieval scoring, retrieval ranking, and conservation selection
   - `orf_id` / `peptide_hash` across ORF harvesting, peptide mapping, retrieval scoring, and retrieval ranking
 - Coordinates are 0-based half-open (`[start,end)`), strand stored separately.
 - Outputs are deterministically sorted.
@@ -83,9 +84,9 @@ Domain-level truth lives in `specs/*.spec.md`, with execution/dependency order i
 - When `embeddings.enabled=true`, manifest capture fails fast if required HF stack deps (`torch`, `transformers`, `huggingface_hub`) are unavailable.
 
 ## Conservation Null Modes
-- Candidate source into null analysis is explicit:
-  - `conservation.candidate_source=ranking` uses the ranked retrieval output.
-  - `conservation.candidate_source=esm_scores` uses the ESM ORF retrieval output ordered by configured retrieval metric.
+- ORF selection source into null analysis is explicit:
+  - `conservation.selection_source=ranking` uses the ranked retrieval output.
+  - `conservation.selection_source=esm_orf_scores` uses the ESM ORF retrieval output ordered by configured retrieval metric.
   - `conservation.selection_scope=global` applies `conservation.top_n` globally.
   - `conservation.selection_scope=per_genome` applies `conservation.top_n` within each genome before null analysis.
 - `within_aa_permutation` (default): preserves per-AA codon multiset.

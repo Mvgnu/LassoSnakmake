@@ -50,7 +50,18 @@ def test_qc_fails_on_duplicate_candidate_ids(tmp_path: Path) -> None:
     )
     ranked = pd.DataFrame(
         [
-            {"candidate_id": "c1", "candidate_rank": 1, "composite_score": 1.0},
+            {
+                "orf_id": "o1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_orf": 0,
+                "nt_end_orf": 9,
+                "peptide_seq": "MKT",
+                "orf_retrieval_rank_within_genome": 1,
+                "retrieval_score": 1.0,
+            },
         ]
     )
 
@@ -77,7 +88,7 @@ def test_qc_fails_on_duplicate_candidate_ids(tmp_path: Path) -> None:
     snakemake = SimpleNamespace(
         input=SimpleNamespace(manifest=str(manifest_path), dataset_tsv=str(dataset_path), ranked_tsv=str(ranked_path)),
         output=SimpleNamespace(report=str(report_path)),
-        params={"top_n": 10, "conservation_candidate_source": "ranking"},
+        params={"top_n": 10, "conservation_selection_source": "ranking"},
         log=[],
     )
 

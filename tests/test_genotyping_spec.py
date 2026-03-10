@@ -67,7 +67,22 @@ def _write_minimal_dataset_and_ranking(dataset_path: Path, ranked_path: Path) ->
         dataset_path,
     )
     _write_tsv(
-        pd.DataFrame([{"candidate_id": "c1", "candidate_rank": 1, "composite_score": 1.0}]),
+        pd.DataFrame(
+            [
+                {
+                    "orf_id": "o1",
+                    "genome_id": "g1",
+                    "contig_id": "g1::ctg1",
+                    "strand": "+",
+                    "frame": 0,
+                    "nt_start_orf": 0,
+                    "nt_end_orf": 9,
+                    "peptide_seq": "MKT",
+                    "orf_retrieval_rank_within_genome": 1,
+                    "retrieval_score": 1.0,
+                }
+            ]
+        ),
         ranked_path,
     )
 
@@ -1033,7 +1048,7 @@ def test_qc_validation_rejects_out_of_bounds_genotyping_variant(tmp_path: Path) 
             genotyping_report_json=str(genotyping_report_path),
         ),
         output=SimpleNamespace(report=str(report_path)),
-        params={"top_n": 25, "conservation_candidate_source": "ranking"},
+        params={"top_n": 25, "conservation_selection_source": "ranking"},
         log=[],
     )
     qc_validate(snakemake)
@@ -1089,7 +1104,7 @@ def test_qc_validation_rejects_invalid_baseline_report_contract(tmp_path: Path) 
             genotyping_baseline_report_json=str(baseline_report_path),
         ),
         output=SimpleNamespace(report=str(report_path)),
-        params={"top_n": 25, "conservation_candidate_source": "ranking"},
+        params={"top_n": 25, "conservation_selection_source": "ranking"},
         log=[],
     )
     qc_validate(snakemake)
@@ -1146,7 +1161,7 @@ def test_qc_validation_rejects_invalid_bench_report_contract(tmp_path: Path) -> 
             genotyping_bench_report_json=str(bench_report_path),
         ),
         output=SimpleNamespace(report=str(report_path)),
-        params={"top_n": 25, "conservation_candidate_source": "ranking"},
+        params={"top_n": 25, "conservation_selection_source": "ranking"},
         log=[],
     )
     qc_validate(snakemake)
@@ -1789,4 +1804,3 @@ def test_genotyping_bench_compare_variants_emits_diff_and_metrics(tmp_path: Path
     metrics = pd.read_csv(metrics_tsv, sep="\t")
     metric_names = set(metrics["metric_name"].astype(str).tolist())
     assert "jaccard_pass" in metric_names
-

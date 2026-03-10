@@ -160,7 +160,7 @@ codon_usage:
 
 conservation:
   enabled: true
-  candidate_source: "esm_scores"  # ranking | esm_scores
+  selection_source: "esm_orf_scores"  # ranking | esm_orf_scores
   selection_scope: "global"  # global | per_genome
   frameaware_enabled: false
   shuffle_iterations: 50

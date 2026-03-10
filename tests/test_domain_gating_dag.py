@@ -130,7 +130,7 @@ def test_dag_resolves_with_weighted_conservation_and_codon_usage(tmp_path: Path)
     _run_dryrun(cfg_path)
 
 
-def test_dag_resolves_with_conservation_esm_candidate_source_without_ranking(
+def test_dag_resolves_with_conservation_esm_selection_source_without_ranking(
     tmp_path: Path,
 ) -> None:
     cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
@@ -141,7 +141,7 @@ def test_dag_resolves_with_conservation_esm_candidate_source_without_ranking(
     cfg["scoring"]["esm_enabled"] = True
     cfg["embeddings"]["enabled"] = True
     cfg["conservation"]["enabled"] = True
-    cfg["conservation"]["candidate_source"] = "esm_scores"
+    cfg["conservation"]["selection_source"] = "esm_orf_scores"
     cfg["conservation"]["top_n"] = 10
 
     cfg_path = tmp_path / "config.yaml"

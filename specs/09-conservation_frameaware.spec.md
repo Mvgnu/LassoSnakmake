@@ -11,9 +11,9 @@ paths:
 exports:
   - "output/conservation/conservation_frameaware_metrics.tsv"
 consumes:
-  - "ranking.output/scoring/ranked_candidates.tsv (candidate_source=ranking)"
-  - "scoring.output/scoring/esm_scores.tsv (candidate_source=esm_scores)"
-  - "peptide_mapping.output/mapping/candidate_occurrences.tsv"
+  - "ranking.output/scoring/retrieved_orfs.tsv (selection_source=ranking)"
+  - "scoring.output/scoring/esm_orf_scores.tsv (selection_source=esm_orf_scores)"
+  - "orf_harvesting.output/orfs/orfs.tsv"
   - "genome_ingest.output/genomes/contigs.fna"
   - "codon_usage.output/genomes/codon_usage.json (required when shuffle_mode=weighted_synonymous_replacement)"
 verification:
@@ -36,18 +36,19 @@ status: "active"
   - `conservation.frameaware_enabled=true`
 
 ## Invariants
-- Candidate selection source is explicit via `conservation.candidate_source`:
-  - `ranking` or `esm_scores`.
+- ORF selection source is explicit via `conservation.selection_source`:
+  - `ranking` or `esm_orf_scores`.
 - Candidate selection breadth is explicit:
   - `conservation.selection_scope=global` selects the global top `conservation.top_n`
   - `conservation.selection_scope=per_genome` selects the top `conservation.top_n` within each genome
-- Uses real coordinates from `candidate_occurrences.tsv` and contig FASTA.
+- Uses real ORF coordinates from `orfs.tsv` and contig FASTA.
 - Applies frame-aware translation with configured `genetic_table` (default 11).
 - Frame semantics are explicit:
-  - `frame` is consumed from occurrences contract and must be `0/1/2`.
-  - translation offset is exactly that 0-based frame value (not `% 3` reinterpretation).
+  - frame-aware conservation operates on ORF-local DNA slices.
+  - the selected ORF frame is local frame `0`.
+  - the alternative frames for null evaluation are local frames `1` and `2`.
 - Deterministic per-candidate seeding:
-  - seed = blake2b(candidate_id) XOR config.seed
+  - seed = blake2b(orf_id) XOR config.seed
 - Uses the same `conservation.shuffle_mode` contract as primary conservation.
   - includes `weighted_synonymous_replacement` with codon usage profiles selected by `conservation.codon_usage_scope`.
 - Null-model basis is explicit:
@@ -71,7 +72,9 @@ status: "active"
 
 ## Output Contract: conservation_frameaware_metrics.tsv
 Required columns:
-- candidate_id
+- orf_id
+- peptide_hash
+- genome_id, contig_id
 - observed_recurrence
 - observed_survival
 - observed_identity

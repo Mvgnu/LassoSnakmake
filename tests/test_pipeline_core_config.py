@@ -30,10 +30,10 @@ def test_normalize_config_rejects_invalid_domain_dependency() -> None:
         normalize_config(invalid, schema)
 
 
-def test_normalize_config_rejects_conservation_without_mapping() -> None:
+def test_normalize_config_rejects_conservation_without_orf_harvesting() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
-    invalid["peptide_mapping"]["enabled"] = False
+    invalid["orf_harvesting"]["enabled"] = False
     invalid["conservation"]["enabled"] = True
 
     with pytest.raises(ValueError):
@@ -244,7 +244,7 @@ def test_normalize_config_rejects_conservation_esm_source_without_esm_scoring() 
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
     invalid["conservation"]["enabled"] = True
-    invalid["conservation"]["candidate_source"] = "esm_scores"
+    invalid["conservation"]["selection_source"] = "esm_orf_scores"
     invalid["scoring"]["enabled"] = True
     invalid["scoring"]["esm_enabled"] = False
 
@@ -256,7 +256,7 @@ def test_normalize_config_accepts_conservation_esm_source_without_ranking() -> N
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     cfg = _load_yaml(Path("tests/config.smoke.yaml"))
     cfg["conservation"]["enabled"] = True
-    cfg["conservation"]["candidate_source"] = "esm_scores"
+    cfg["conservation"]["selection_source"] = "esm_orf_scores"
     cfg["ranking"]["enabled"] = False
     cfg["qc_validation"]["enabled"] = False
     cfg["scoring"]["enabled"] = True
@@ -264,7 +264,7 @@ def test_normalize_config_accepts_conservation_esm_source_without_ranking() -> N
     cfg["embeddings"]["enabled"] = True
 
     normalized = normalize_config(cfg, schema)
-    assert normalized["conservation"]["candidate_source"] == "esm_scores"
+    assert normalized["conservation"]["selection_source"] == "esm_orf_scores"
 
 
 def test_normalize_config_rejects_codon_usage_six_frame_without_orf_harvesting() -> None:

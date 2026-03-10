@@ -40,9 +40,10 @@ The discovery DAG is therefore:
 
 Everything after that is follow-up analysis on selected peptides or regions:
 
-`peptide_mapping -> conservation -> qc_validation -> reporting`
+`ranking -> conservation -> qc_validation -> reporting`
 
 Optional branches:
+- `peptide_mapping` maps explicit peptide inputs back into the ORF universe when needed
 - `codon_usage` supports weighted conservation nulls
 - `conservation_frameaware` adds translated-frame survival and identity analysis
 - `evaluation_holdout` measures retrieval quality, but it is not part of the main discovery loop
@@ -290,11 +291,11 @@ Why it matters:
 
 Domain: `conservation`
 
-This is a downstream follow-up analysis branch. It is not the retrieval engine itself.
+This is a downstream follow-up analysis branch. It is not the retrieval engine itself, but it is now aligned to the retrieval outputs rather than the old candidate-ranking loop.
 
 What it does:
-- selects peptides for evaluation
-- uses `candidate_occurrences.tsv` to gather cross-genome occurrences
+- selects top retrieved ORFs for evaluation
+- gathers cross-genome occurrences directly from the harvested ORF universe by exact `peptide_hash`
 - computes recurrence and identity metrics
 - computes empirical null distributions
 - supports global or per-genome top-N selection breadth
@@ -305,12 +306,11 @@ Key outputs:
 
 Important current reality:
 - the discovery spine is already ORF retrieval-centric
-- conservation still runs as a peptide follow-up analysis layer through `peptide_mapping`
-- so the retrieval shortlist and the conservation analysis are connected by a mapping seam, not yet by a fully ORF-native conservation model
+- conservation now follows that same ORF-centric model for selection and recurrence
 
 That is still useful:
 - retrieval says which ORFs look family-like
-- mapping and conservation say how those peptide sequences recur and behave across genomes
+- conservation says how those retrieved ORF peptides recur and behave across genomes
 
 ## 11. Evaluation Holdout
 
@@ -388,6 +388,5 @@ If you want the practical outputs to inspect first, start here:
 
 Then, if enabled, follow with:
 
-7. `/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/output/mapping/candidate_occurrences.tsv`
-8. `/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/output/conservation/conservation_metrics.tsv`
-9. `/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/output/qc/qc_report.json`
+7. `/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/output/conservation/conservation_metrics.tsv`
+8. `/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/output/qc/qc_report.json`

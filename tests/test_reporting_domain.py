@@ -10,14 +10,39 @@ from workflow.scripts.reporting.generate_report import build_report
 def test_reporting_bundle_contains_qc_status(tmp_path: Path) -> None:
     ranked = pd.DataFrame(
         [
-            {"candidate_id": "c1", "candidate_rank": 1, "composite_score": 2.0},
-            {"candidate_id": "c2", "candidate_rank": 2, "composite_score": 1.5},
+            {
+                "orf_id": "o1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_orf": 0,
+                "nt_end_orf": 9,
+                "peptide_seq": "MKT",
+                "orf_retrieval_rank_within_genome": 1,
+                "retrieval_score": 2.0,
+            },
+            {
+                "orf_id": "o2",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_orf": 12,
+                "nt_end_orf": 21,
+                "peptide_seq": "MEE",
+                "orf_retrieval_rank_within_genome": 2,
+                "retrieval_score": 1.5,
+            },
         ]
     )
     conservation = pd.DataFrame(
         [
             {
-                "candidate_id": "c1",
+                "orf_id": "o1",
+                "peptide_hash": "p1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
                 "observed_recurrence": 2,
                 "observed_identity": 0.9,
                 "null_N": 20,

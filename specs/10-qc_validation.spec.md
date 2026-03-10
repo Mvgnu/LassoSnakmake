@@ -46,9 +46,9 @@ status: "active"
     - have >=1 occurrence, or
     - are explicitly marked as “unmapped” with reason
 - conservation integrity:
-  - if enabled, metrics rows correspond to conservation candidate source set:
-    - ranked retrieval ORFs/candidate-mapped peptides when `conservation.candidate_source=ranking`
-    - ESM retrieval-selected ORF set when `conservation.candidate_source=esm_scores`
+  - if enabled, metrics rows correspond to conservation selection source set:
+    - ranked retrieval ORFs when `conservation.selection_source=ranking`
+    - ESM retrieval-selected ORF set when `conservation.selection_source=esm_orf_scores`
   - if frameaware enabled, frameaware metrics rows follow the same source rule
   - if weighted null enabled, codon usage artifact passes contract validation and contains required genome profiles
 - genotyping integrity:

@@ -62,7 +62,10 @@ def build_report(
         validate_conservation_metrics_tsv(
             conservation[
                 [
-                    "candidate_id",
+                    "orf_id",
+                    "peptide_hash",
+                    "genome_id",
+                    "contig_id",
                     "observed_recurrence",
                     "observed_identity",
                     "null_N",

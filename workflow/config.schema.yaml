@@ -545,10 +545,10 @@ properties:
       enabled:
         type: bool
         default: true
-      candidate_source:
+      selection_source:
         type: str
         default: "ranking"
-        enum: ["ranking", "esm_scores"]
+        enum: ["ranking", "esm_orf_scores"]
       selection_scope:
         type: str
         default: "global"

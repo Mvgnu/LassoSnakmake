@@ -1,6 +1,6 @@
 ---
 name: "conservation"
-description: "Empirical codon-shuffle null distributions + cross-genome mapping using peptide_mapping outputs"
+description: "Empirical codon-shuffle null distributions over retrieved ORFs using exact peptide-hash recurrence across the ORF universe"
 paths:
   current:
     - "workflow/rules/conservation.smk"
@@ -14,9 +14,9 @@ exports:
   - "output/conservation/conservation_metrics.tsv"
   - "output/conservation/conservation_frameaware_metrics.tsv (optional)"
 consumes:
-  - "ranking.output/scoring/ranked_candidates.tsv (candidate_source=ranking)"
-  - "scoring.output/scoring/esm_scores.tsv (candidate_source=esm_scores)"
-  - "peptide_mapping.output/mapping/candidate_occurrences.tsv"
+  - "ranking.output/scoring/retrieved_orfs.tsv (selection_source=ranking)"
+  - "scoring.output/scoring/esm_orf_scores.tsv (selection_source=esm_orf_scores)"
+  - "orf_harvesting.output/orfs/orfs.tsv"
   - "genome_ingest.output/genomes/contigs.fna"
   - "codon_usage.output/genomes/codon_usage.json (required when shuffle_mode=weighted_synonymous_replacement)"
 verification:
@@ -27,13 +27,13 @@ status: "active"
 # Conservation Domain (v2)
 
 ## Scope
-- For top candidates selected by `conservation.candidate_source`:
-  - `ranking`: use `ranked_candidates.tsv`
-  - `esm_scores`: use `esm_scores.tsv` sorted by `esm_similarity_score` desc, tie-break `candidate_id`
+- For top retrieved ORFs selected by `conservation.selection_source`:
+  - `ranking`: use `retrieved_orfs.tsv`
+  - `esm_orf_scores`: use `esm_orf_scores.tsv` sorted by the configured ESM retrieval metric
   - selection breadth is explicit:
     - `conservation.selection_scope=global`: take the global top `conservation.top_n`
     - `conservation.selection_scope=per_genome`: take the top `conservation.top_n` within each genome
-  1) gather all genomic occurrences (across genomes/frames) from peptide_mapping
+  1) gather all genomic occurrences across the harvested ORF universe by exact `peptide_hash`
   2) compute observed conservation/recurrence metrics
   3) compute empirical null distribution via synonymous codon shuffling
   4) output p-values / z-scores with deterministic seeding
@@ -47,10 +47,10 @@ status: "active"
     - `conservation.frameaware_other_frame_selection in {cycle, random}`.
 
 ## Invariants
-- No mocking: all extraction must use real coordinates from candidate_occurrences.tsv.
+- No mocking: all extraction must use real ORF coordinates from `orfs.tsv`.
 - Reproducible RNG:
   - global seed from config.seed
-  - per-candidate seed = blake2b(candidate_id) XOR config.seed
+  - per-selected-ORF seed = blake2b(orf_id) XOR config.seed
 - Null model is documented and stable:
   - default `conservation.shuffle_mode=within_aa_permutation`:
     - keep codon 0 fixed
@@ -69,11 +69,13 @@ status: "active"
   - emit N, mean, std, pvalue, zscore
 - Selection is deterministic:
   - global selection sorts by the chosen source metric with stable tie-breaks
-  - per-genome selection sorts within genome first, then emits the concatenated selected set in deterministic `(genome_id, source_rank, candidate_id)` order
+  - per-genome selection sorts within genome first, then emits the concatenated selected set in deterministic `(genome_id, source_rank, orf_id)` order
 
 ## Output Contract: conservation_metrics.tsv
 Required columns:
-- candidate_id
+- orf_id
+- peptide_hash
+- genome_id, contig_id
 - observed_recurrence (e.g. #genomes with hit)
 - observed_identity_metric(s)
 - null_N, null_mean, null_std
@@ -84,7 +86,7 @@ Required columns:
     - `null_identity_nan_to_zero=true`
 
 ## Porting Notes vs Root Experimental Null
-- Current primary conservation metric remains DNA-window pairwise identity + recurrence keyed by `candidate_occurrences.tsv`.
+- Current primary conservation metric is full-ORF DNA pairwise identity + recurrence keyed by exact `peptide_hash` matches in `orfs.tsv`.
 - Root experimental implementation (`experimental/constraint_conservation`) frame-aware translated survival/identity metrics are ported as an optional separate output:
   - `output/conservation/conservation_frameaware_metrics.tsv`
   - produced by `workflow/scripts/conservation/check_conservation_frameaware.py` when `conservation.frameaware_enabled=true`.
