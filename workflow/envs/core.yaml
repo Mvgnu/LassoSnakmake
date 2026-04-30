@@ -8,7 +8,9 @@ dependencies:
   - biopython>=1.83
   - hmmer>=3.3
   - mafft>=7.5
+  - blast>=2.15
   - numpy>=1.26
   - pandas>=2.2
+  - pyahocorasick>=2.1
   - pyyaml>=6.0
   - snakemake>=9.0

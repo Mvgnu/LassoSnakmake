@@ -1,6 +1,7 @@
 ---
 name: "reporting"
 description: "Generate human-facing report bundle from ranked, conservation, and QC outputs"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/rules/reporting.smk"
@@ -33,6 +34,9 @@ status: "active"
 
 ## Output Contract
 - `report_summary.tsv` carries ranking columns plus available conservation columns.
+- optional rule-prediction columns are propagated when present.
+- optional conservation family-baseline columns are propagated when present.
+- optional conservation family null-calibration columns are propagated when present.
 - `report.html` includes run summary, optional QC banner, and retrieved ORF table.
 
 ## Test Strategy

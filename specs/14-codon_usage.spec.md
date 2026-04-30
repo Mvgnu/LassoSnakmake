@@ -1,6 +1,7 @@
 ---
 name: "codon_usage"
 description: "Optional organism-derived codon usage profiles for weighted synonymous conservation nulls"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/rules/codon_usage.smk"
@@ -11,9 +12,9 @@ paths:
 exports:
   - "output/genomes/codon_usage.json"
 consumes:
-  - "genome_ingest.output/genomes/cds.tsv (when basis=cds)"
-  - "genome_ingest.output/genomes/contigs.fna"
-  - "genome_ingest.output/genomes/contigs.tsv"
+  - "genome_ingest.output/genomes/ingest_status.tsv"
+  - "genome_ingest.output/genomes/parts/*.cds.tsv (when basis=cds)"
+  - "genome_ingest.output/genomes/parts/*.contigs.fna"
   - "orf_harvesting.output/orfs/orfs.tsv (when basis=six_frame_highconf)"
 verification:
   - "snakemake -n output/genomes/codon_usage.json"
@@ -30,16 +31,20 @@ status: "active"
 ## Activation
 - Optional domain (`codon_usage.enabled=true`).
 - Required when weighted conservation null is selected.
+- When `dataset.source_input_dir` is set and `conservation.reference_family_null_baseline_enabled=true`,
+  the workflow also builds an auxiliary internal codon-usage artifact under `output/dataset_source/genomes/codon_usage.json`
+  so dataset-family null calibration uses the correct genome set.
 
 ## Invariants
 - Deterministic outputs (stable profile ordering and JSON key ordering).
+- Codon usage is built from per-genome ingest shards, not from merged whole-run contig/CDS tables.
 - Explicit basis and scope in artifact metadata:
   - `basis in {cds, six_frame_highconf}`
   - `scope in {per_genome, global}`
 - Genetic table is explicit and config-driven:
   - `genetic_table=config.genetic_table` (default 11)
 - Direct codon usage builders consume already validated upstream inputs; defensive re-filtering of six-frame highconf ORFs is out of scope here.
-- CDS basis must consume the canonical ingest CDS contract (`output/genomes/cds.tsv`) to avoid duplicated GBK parsing logic across domains.
+- CDS basis must consume the canonical ingest shard outputs under `output/genomes/parts/` to avoid duplicated GBK parsing logic across domains and to keep memory bounded on large runs.
 - No extra codon-usage-only ORF length filters:
   - `six_frame_highconf` consumes `output/orfs/orfs.tsv` exactly as emitted by ORF harvesting contracts.
 - Pseudocount smoothing is explicit and reproducible:

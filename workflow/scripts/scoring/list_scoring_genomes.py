@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import sys
 from pathlib import Path
 

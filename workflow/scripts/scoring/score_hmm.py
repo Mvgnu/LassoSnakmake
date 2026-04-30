@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -5,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 from workflow.contracts.tsv import validate_hmm_orf_scores_tsv
-from workflow.scripts.scoring.common import load_orfs_for_genome, write_orf_fasta
+from workflow.scripts.scoring.common import load_orf_shard, write_orf_fasta
 
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -51,8 +56,10 @@ def _parse_tblout(tbl_path: Path) -> dict[str, HMMHit]:
         evalue = float(fields[4])
         bitscore = float(fields[5])
         prev = hits.get(orf_id)
-        if prev is None or (bitscore > prev.bitscore) or (
-            bitscore == prev.bitscore and evalue < prev.evalue
+        if (
+            prev is None
+            or (bitscore > prev.bitscore)
+            or (bitscore == prev.bitscore and evalue < prev.evalue)
         ):
             hits[orf_id] = HMMHit(orf_id=orf_id, evalue=evalue, bitscore=bitscore)
     return hits
@@ -66,7 +73,7 @@ def score_hmm_orfs(
     evalue_cutoff: float,
     hmmsearch_bin: str = "hmmsearch",
 ) -> None:
-    orfs = load_orfs_for_genome(orfs_tsv=orfs_tsv, genome_id=genome_id)
+    orfs = load_orf_shard(orfs_tsv=orfs_tsv, genome_id=genome_id)
 
     work_dir = out_tsv.parent / ".hmm_score"
     orf_faa = work_dir / f"{genome_id}.faa"
@@ -93,7 +100,8 @@ def score_hmm_orfs(
                 "nt_start_orf": int(row.nt_start_orf),
                 "nt_end_orf": int(row.nt_end_orf),
                 "peptide_seq": str(row.peptide_seq),
-                "hmm_hit": hit is not None and float(hit.evalue) <= float(evalue_cutoff),
+                "hmm_hit": hit is not None
+                and float(hit.evalue) <= float(evalue_cutoff),
                 "hmm_evalue": "" if hit is None else float(hit.evalue),
                 "hmm_bitscore": "" if hit is None else float(hit.bitscore),
             }
@@ -118,6 +126,8 @@ if _snakemake_obj is not None:
         genome_id=str(getattr(getattr(_snakemake_obj, "wildcards"), "genome_id")),
         out_tsv=Path(str(getattr(getattr(_snakemake_obj, "output"), "tsv"))),
         hmm_profile=Path(str(getattr(getattr(_snakemake_obj, "input"), "hmm_profile"))),
-        evalue_cutoff=float(getattr(getattr(_snakemake_obj, "params"), "evalue_cutoff")),
+        evalue_cutoff=float(
+            getattr(getattr(_snakemake_obj, "params"), "evalue_cutoff")
+        ),
         hmmsearch_bin=str(getattr(getattr(_snakemake_obj, "params"), "hmmsearch_bin")),
     )

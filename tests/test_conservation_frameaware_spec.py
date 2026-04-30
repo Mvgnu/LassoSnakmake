@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from workflow.contracts.ids import peptide_hash
+from workflow.scripts.orfs.index_orfs import build_index
 from workflow.scripts.conservation.check_conservation_frameaware import (
     _shuffled_orf_dna_for_null,
     _translate_frameaware,
@@ -56,6 +57,11 @@ def _write_orfs(path: Path) -> None:
         ["contig_id", "strand", "frame", "nt_start_orf", "orf_id"],
         kind="mergesort",
     ).to_csv(path, sep="\t", index=False)
+    build_index(
+        [path],
+        path.with_suffix(".sqlite"),
+        path.with_suffix(".recurrence.tsv"),
+    )
 
 
 def _write_retrieved_orfs(path: Path) -> None:
@@ -153,6 +159,67 @@ def _write_esm_orf_scores(path: Path) -> None:
     ).to_csv(path, sep="\t", index=False)
 
 
+def _write_dataset(path: Path) -> None:
+    pd.DataFrame(
+        [
+            {
+                "candidate_id": "c1",
+                "peptide_seq": "MAE",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a1",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 0,
+                "nt_end_window": 9,
+                "source_locus_id": "o1",
+            },
+            {
+                "candidate_id": "c2",
+                "peptide_seq": "MKT",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 9,
+                "nt_end_core": 18,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a2",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 9,
+                "nt_end_window": 18,
+                "source_locus_id": "o2",
+            },
+            {
+                "candidate_id": "c3",
+                "peptide_seq": "MAE",
+                "genome_id": "g2",
+                "contig_id": "g2::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a3",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 0,
+                "nt_end_window": 9,
+                "source_locus_id": "o3",
+            },
+        ]
+    ).sort_values(["candidate_id"], kind="mergesort").to_csv(path, sep="\t", index=False)
+
+
 def test_frameaware_conservation_is_deterministic_for_retrieved_orfs(tmp_path: Path) -> None:
     retrieved_path = tmp_path / "retrieved.tsv"
     orfs_path = tmp_path / "orfs.tsv"
@@ -167,7 +234,7 @@ def test_frameaware_conservation_is_deterministic_for_retrieved_orfs(tmp_path: P
     run_conservation_frameaware(
         ranked_tsv=retrieved_path,
         esm_orf_scores_tsv=None,
-        orfs_tsv=orfs_path,
+        orf_db=orfs_path.with_suffix(".sqlite"),
         contigs_fna=contigs_fna,
         out_tsv=out1,
         shuffle_iterations=20,
@@ -178,7 +245,7 @@ def test_frameaware_conservation_is_deterministic_for_retrieved_orfs(tmp_path: P
     run_conservation_frameaware(
         ranked_tsv=retrieved_path,
         esm_orf_scores_tsv=None,
-        orfs_tsv=orfs_path,
+        orf_db=orfs_path.with_suffix(".sqlite"),
         contigs_fna=contigs_fna,
         out_tsv=out2,
         shuffle_iterations=20,
@@ -224,7 +291,7 @@ def test_frameaware_can_select_from_esm_orf_scores(tmp_path: Path) -> None:
     run_conservation_frameaware(
         ranked_tsv=None,
         esm_orf_scores_tsv=esm_path,
-        orfs_tsv=orfs_path,
+        orf_db=orfs_path.with_suffix(".sqlite"),
         contigs_fna=contigs_fna,
         out_tsv=out_tsv,
         shuffle_iterations=10,
@@ -252,7 +319,7 @@ def test_frameaware_selects_top_n_per_genome(tmp_path: Path) -> None:
     run_conservation_frameaware(
         ranked_tsv=retrieved_path,
         esm_orf_scores_tsv=None,
-        orfs_tsv=orfs_path,
+        orf_db=orfs_path.with_suffix(".sqlite"),
         contigs_fna=contigs_fna,
         out_tsv=out_tsv,
         shuffle_iterations=10,
@@ -264,6 +331,82 @@ def test_frameaware_selects_top_n_per_genome(tmp_path: Path) -> None:
 
     out = pd.read_csv(out_tsv, sep="\t")
     assert out["orf_id"].tolist() == ["o1", "o3"]
+
+
+def test_frameaware_can_emit_reference_family_baseline_from_dataset(
+    tmp_path: Path,
+) -> None:
+    retrieved_path = tmp_path / "retrieved.tsv"
+    orfs_path = tmp_path / "orfs.tsv"
+    dataset_path = tmp_path / "dataset.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "frame.tsv"
+
+    _write_retrieved_orfs(retrieved_path)
+    _write_orfs(orfs_path)
+    _write_dataset(dataset_path)
+    _write_fasta(contigs_fna, [("g1::c1", "ATGGCTGAAATGAAAACC"), ("g2::c1", "ATGGCCGAG")])
+
+    run_conservation_frameaware(
+        ranked_tsv=retrieved_path,
+        esm_orf_scores_tsv=None,
+        orf_db=orfs_path.with_suffix(".sqlite"),
+        contigs_fna=contigs_fna,
+        out_tsv=out_tsv,
+        shuffle_iterations=10,
+        top_n=1,
+        seed=42,
+        selection_source="ranking",
+        dataset_tsv=dataset_path,
+        reference_family_baseline_enabled=True,
+        reference_family_source="dataset",
+        reference_family_metric="top_n_mean_identity",
+        reference_family_top_n=2,
+    )
+
+    out = pd.read_csv(out_tsv, sep="\t")
+    assert "reference_family_identity_score" in out.columns
+    assert "reference_family_identity_z" in out.columns
+    assert "reference_family_source=dataset" in str(out.iloc[0]["notes"])
+    assert "reference_family_metric=top_n_mean_identity" in str(out.iloc[0]["notes"])
+
+
+def test_frameaware_can_emit_reference_family_null_baseline_from_dataset(
+    tmp_path: Path,
+) -> None:
+    retrieved_path = tmp_path / "retrieved.tsv"
+    orfs_path = tmp_path / "orfs.tsv"
+    dataset_path = tmp_path / "dataset.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_tsv = tmp_path / "frame.tsv"
+
+    _write_retrieved_orfs(retrieved_path)
+    _write_orfs(orfs_path)
+    _write_dataset(dataset_path)
+    _write_fasta(contigs_fna, [("g1::c1", "ATGGCTGAAATGAAAACC"), ("g2::c1", "ATGGCCGAG")])
+
+    run_conservation_frameaware(
+        ranked_tsv=retrieved_path,
+        esm_orf_scores_tsv=None,
+        orf_db=orfs_path.with_suffix(".sqlite"),
+        contigs_fna=contigs_fna,
+        out_tsv=out_tsv,
+        shuffle_iterations=10,
+        top_n=1,
+        seed=42,
+        selection_source="ranking",
+        dataset_tsv=dataset_path,
+        family_orf_db=orfs_path.with_suffix(".sqlite"),
+        family_contigs_fna=contigs_fna,
+        reference_family_null_baseline_enabled=True,
+        reference_family_source="dataset",
+    )
+
+    out = pd.read_csv(out_tsv, sep="\t")
+    assert "reference_family_null_z_identity_baseline_mean" in out.columns
+    assert "reference_family_null_z_identity_baseline_std" in out.columns
+    assert "reference_family_null_z_identity_relative" in out.columns
+    assert "reference_family_null_baseline=dataset" in str(out.iloc[0]["notes"])
 
 
 def test_translate_frameaware_rejects_invalid_frame_offset() -> None:

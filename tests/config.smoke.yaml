@@ -12,6 +12,7 @@ orf_harvesting:
   enabled: true
   min_aa: 2
   max_aa: 60
+  scheduler_cores: 1
   include_cds: false
 
 dataset:
@@ -36,7 +37,6 @@ ranking:
   enabled: true
   primary_score: "hmm_bitscore"
   top_n_per_genome: 0
-  cluster_overlap_threshold: 0.8
   weights:
     hmm_bitscore: 1.0
     hmm_hit: 0.0

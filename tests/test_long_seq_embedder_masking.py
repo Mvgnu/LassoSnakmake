@@ -2,7 +2,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from workflow.contracts.embeddings import LongEmbeddingConfig
-from workflow.scripts.embeddings.esm_long_embedder import (
+from workflow.scripts.embeddings.embed_candidates import (
     ESM2LongEmbedder,
     pool_residue_embeddings,
 )

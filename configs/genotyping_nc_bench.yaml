@@ -1,0 +1,131 @@
+seed: 42
+input_dir: "input"
+output_dir: "/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/genotyping_nc_bench_output"
+
+genotyping:
+  enabled: true
+  mode: "emit_consensus_contigs"
+  samples_tsv: "/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/input/genotyping/samples.tsv"
+  reference_fna: "/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/input/genotyping/NC_000962.3.fasta"
+  reference_gbk: null
+  mapper: "bwa"
+  ploidy: 1
+  threads: 4
+  min_baseq: 20
+  min_mapq: 20
+  min_variant_qual: 20.0
+  min_variant_depth: 10
+  fixed_af_min: 0.85
+  mixed_af_min: 0.15
+  mixed_af_max: 0.85
+  repeat_window_nt: 200
+  repeat_depth_ratio: 3.0
+  low_mapping_rate_threshold: 0.8
+  high_unmapped_rate_threshold: 0.2
+  large_gap_threshold: 0.1
+  mixed_variant_fraction_warn: 0.1
+  consensus:
+    base_policy: "strict"
+    indel_policy: "strict"
+    mask_ambiguous_with_n: true
+    indel_mask_window_bp: 10
+  effects:
+    enabled: false
+    scope: "cds"
+  tools:
+    fastp: "fastp"
+    bwa: "bwa"
+    bowtie2: "bowtie2"
+    bowtie2_build: "bowtie2-build"
+    samtools: "samtools"
+    bcftools: "bcftools"
+
+genotyping_baseline:
+  enabled: true
+  samples_tsv: "/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/input/genotyping/samples.tsv"
+  reference_fna: "/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/input/genotyping/NC_000962.3.fasta"
+  reference_gbk: null
+  mapper: "bwa"
+  ploidy: 1
+  threads: 4
+  min_baseq: 20
+  min_mapq: 20
+  min_variant_qual: 20.0
+  min_variant_depth: 10
+  fixed_af_min: 0.6
+  mixed_af_min: 0.4
+  mixed_af_max: 0.6
+  repeat_window_nt: 200
+  repeat_depth_ratio: 3.0
+  low_mapping_rate_threshold: 0.8
+  high_unmapped_rate_threshold: 0.2
+  large_gap_threshold: 0.1
+  mixed_variant_fraction_warn: 0.1
+  consensus:
+    enabled: true
+    iupac_enabled: true
+  prodigal:
+    enabled: false
+  snpeff:
+    enabled: false
+  tools:
+    fastp: "fastp"
+    bwa: "bwa"
+    bowtie2: "bowtie2"
+    bowtie2_build: "bowtie2-build"
+    samtools: "samtools"
+    bcftools: "bcftools"
+    bgzip: "bgzip"
+    tabix: "tabix"
+    prodigal: "prodigal"
+    snpeff: "snpEff"
+
+genotyping_bench:
+  enabled: true
+  compare_consensus: false
+  compare_proteome: false
+
+pipeline_core:
+  enabled: true
+
+genome_ingest:
+  enabled: false
+
+cds_annotation:
+  enabled: false
+
+orf_harvesting:
+  enabled: false
+
+dataset:
+  enabled: false
+
+embeddings:
+  enabled: false
+
+scoring:
+  enabled: false
+
+ranking:
+  enabled: false
+
+codon_usage:
+  enabled: false
+
+peptide_mapping:
+  enabled: false
+
+conservation:
+  enabled: false
+
+qc_validation:
+  enabled: false
+
+reporting:
+  enabled: false
+
+probe_validation:
+  enabled: false
+
+evaluation_holdout:
+  enabled: false

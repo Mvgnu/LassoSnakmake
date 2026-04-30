@@ -23,7 +23,9 @@ from .orf_types import TransientORF
 from .sqlite_contracts import validate_orf_index_sqlite
 from .tsv import (
     REQUIRED_COLUMNS,
+    validate_cds_catalog_tsv,
     validate_cds_features_tsv,
+    validate_cds_reference_proteome_tsv,
     validate_columns,
     validate_conservation_frameaware_tsv,
     validate_conservation_metrics_tsv,
@@ -56,8 +58,8 @@ from .tsv import (
     validate_precursor_dataset_tsv,
     validate_retrieved_orf_regions_tsv,
     validate_retrieved_orfs_tsv,
+    validate_rules_orf_scores_tsv,
     validate_ranked_candidates_tsv,
-    validate_rules_scores_tsv,
 )
 
 __all__ = [
@@ -71,7 +73,9 @@ __all__ = [
     "orf_id",
     "peptide_hash",
     "parse_kv_header",
+    "validate_cds_catalog_tsv",
     "validate_cds_features_tsv",
+    "validate_cds_reference_proteome_tsv",
     "validate_columns",
     "validate_conservation_frameaware_tsv",
     "validate_conservation_metrics_tsv",
@@ -112,10 +116,10 @@ __all__ = [
     "validate_qc_report",
     "validate_retrieved_orf_regions_tsv",
     "validate_retrieved_orfs_tsv",
+    "validate_rules_orf_scores_tsv",
     "validate_holdout_summary",
     "validate_run_manifest",
     "validate_ranked_candidates_tsv",
-    "validate_rules_scores_tsv",
     "validate_strand_frame",
     "validate_orf_index_sqlite",
 ]

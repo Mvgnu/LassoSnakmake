@@ -1,6 +1,7 @@
 ---
 name: "pipeline_core"
 description: "Config gating, environment capture, module inclusion, run manifest/provenance"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/Snakefile"

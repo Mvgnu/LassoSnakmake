@@ -1,6 +1,7 @@
 ---
 name: "conservation"
 description: "Empirical codon-shuffle null distributions over retrieved ORFs using exact peptide-hash recurrence across the ORF universe"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/rules/conservation.smk"
@@ -16,7 +17,7 @@ exports:
 consumes:
   - "ranking.output/scoring/retrieved_orfs.tsv (selection_source=ranking)"
   - "scoring.output/scoring/esm_orf_scores.tsv (selection_source=esm_orf_scores)"
-  - "orf_harvesting.output/orfs/orfs.tsv"
+  - "orf_harvesting.output/orfs/orf_index.sqlite"
   - "genome_ingest.output/genomes/contigs.fna"
   - "codon_usage.output/genomes/codon_usage.json (required when shuffle_mode=weighted_synonymous_replacement)"
 verification:
@@ -36,7 +37,8 @@ status: "active"
   1) gather all genomic occurrences across the harvested ORF universe by exact `peptide_hash`
   2) compute observed conservation/recurrence metrics
   3) compute empirical null distribution via synonymous codon shuffling
-  4) output p-values / z-scores with deterministic seeding
+  4) optionally compute a reference-family peptide baseline from the input family sequences
+  5) output p-values / z-scores with deterministic seeding
 - Optional (`conservation.frameaware_enabled=true`):
   - run frame-aware translated survival+identity analysis in a separate script/output.
   - frame-aware stop handling is fixed: terminal `*` is trimmed; internal `*` is rejected.
@@ -47,7 +49,7 @@ status: "active"
     - `conservation.frameaware_other_frame_selection in {cycle, random}`.
 
 ## Invariants
-- No mocking: all extraction must use real ORF coordinates from `orfs.tsv`.
+- No mocking: all extraction must use real ORF coordinates from the ORF SQLite index.
 - Reproducible RNG:
   - global seed from config.seed
   - per-selected-ORF seed = blake2b(orf_id) XOR config.seed
@@ -70,6 +72,37 @@ status: "active"
 - Selection is deterministic:
   - global selection sorts by the chosen source metric with stable tie-breaks
   - per-genome selection sorts within genome first, then emits the concatenated selected set in deterministic `(genome_id, source_rank, orf_id)` order
+- Optional reference-family baseline is explicit and separate from the null model:
+  - enabled by `conservation.reference_family_baseline_enabled=true`
+  - source is config-driven:
+    - `conservation.reference_family_source=dataset`: consume `precursor_dataset.tsv`
+    - `conservation.reference_family_source=validated_faa`: consume `conservation.reference_family_faa`
+  - metric is config-driven:
+    - `best_identity`
+    - `top_n_mean_identity`
+  - the baseline uses peptide-sequence identity against the reference family and emits a separate z-score:
+    - it does not replace the codon-shuffle null z-score
+    - it exists to contextualize whether a retrieved ORF looks family-like relative to the internal spread of the input family
+  - baseline generation is fail-fast:
+    - requires at least 2 reference family peptides
+    - requires explicit FASTA path when `reference_family_source=validated_faa`
+- Optional reference-family null calibration is explicit and reuses the same null computation as selected retrieved ORFs:
+  - enabled by `conservation.reference_family_null_baseline_enabled=true`
+  - requires `conservation.reference_family_source=dataset`
+  - requires `dataset.enabled=true`
+  - calibration members are read from `precursor_dataset.tsv` in deterministic `candidate_id` order
+  - calibration uses `source_locus_id` plus the dataset ORF index / contig source:
+    - canonical `output/orfs/orf_index.sqlite` and `output/genomes/*` when `dataset.source_input_dir` is unset
+    - auxiliary `output/dataset_source/orfs/orf_index.sqlite` and `output/dataset_source/genomes/*` when `dataset.source_input_dir` is set
+  - calibration reuses the configured conservation null exactly:
+    - same `conservation.shuffle_mode`
+    - same codon-usage settings when applicable
+    - same `conservation.shuffle_iterations`
+    - same `genetic_table`
+  - emitted values contextualize the selected ORF null z-score rather than replacing it:
+    - `reference_family_null_z_baseline_mean`
+    - `reference_family_null_z_baseline_std`
+    - `reference_family_null_z_relative`
 
 ## Output Contract: conservation_metrics.tsv
 Required columns:
@@ -84,9 +117,18 @@ Required columns:
   - includes explicit coercion tags when undefined identities are normalized for numeric contract stability:
     - `observed_identity=undefined_to_zero`
     - `null_identity_nan_to_zero=true`
+Optional columns when `conservation.reference_family_baseline_enabled=true`:
+- reference_family_identity_score
+- reference_family_identity_baseline_mean
+- reference_family_identity_baseline_std
+- reference_family_identity_z
+Optional columns when `conservation.reference_family_null_baseline_enabled=true`:
+- reference_family_null_z_baseline_mean
+- reference_family_null_z_baseline_std
+- reference_family_null_z_relative
 
 ## Porting Notes vs Root Experimental Null
-- Current primary conservation metric is full-ORF DNA pairwise identity + recurrence keyed by exact `peptide_hash` matches in `orfs.tsv`.
+- Current primary conservation metric is full-ORF DNA pairwise identity + recurrence keyed by exact `peptide_hash` matches in the ORF SQLite index.
 - Root experimental implementation (`experimental/constraint_conservation`) frame-aware translated survival/identity metrics are ported as an optional separate output:
   - `output/conservation/conservation_frameaware_metrics.tsv`
   - produced by `workflow/scripts/conservation/check_conservation_frameaware.py` when `conservation.frameaware_enabled=true`.

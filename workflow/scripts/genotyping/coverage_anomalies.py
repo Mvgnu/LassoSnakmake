@@ -1,8 +1,12 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
 import gzip
-from pathlib import Path
+import logging
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -13,19 +17,13 @@ if str(ROOT) not in sys.path:
 
 
 def _contiguous_intervals(mask: np.ndarray) -> list[tuple[int, int]]:
-    intervals: list[tuple[int, int]] = []
     if mask.size == 0:
-        return intervals
-    start = None
-    for idx, value in enumerate(mask.tolist()):
-        if value and start is None:
-            start = idx
-        elif (not value) and start is not None:
-            intervals.append((int(start), int(idx)))
-            start = None
-    if start is not None:
-        intervals.append((int(start), int(mask.size)))
-    return intervals
+        return []
+    padded = np.pad(mask.astype(np.int8), (1, 1), constant_values=0)
+    transitions = np.diff(padded)
+    starts = np.flatnonzero(transitions == 1)
+    ends = np.flatnonzero(transitions == -1)
+    return [(int(left), int(right)) for left, right in zip(starts, ends, strict=True)]
 
 
 def build_anomaly_masks(
@@ -37,9 +35,11 @@ def build_anomaly_masks(
     repeat_depth_ratio: float,
     min_callable_depth: int,
 ) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     mapping_qc = pd.read_csv(mapping_qc_tsv, sep="\t")
     baseline_by_sample = {
-        str(row.sample_id): float(row.median_depth) for row in mapping_qc.itertuples(index=False)
+        str(row.sample_id): float(row.median_depth)
+        for row in mapping_qc.itertuples(index=False)
     }
 
     with gzip.open(depth_by_pos_tsv_gz, "rt", encoding="utf-8") as handle:
@@ -51,9 +51,16 @@ def build_anomaly_masks(
         out_callable_regions_bed.write_text("", encoding="utf-8")
         return
 
+    logging.info(
+        "Building coverage anomaly masks across %d sample/contig depth rows",
+        len(depth),
+    )
+
     repeat_rows: list[dict[str, object]] = []
     callable_rows: list[dict[str, object]] = []
-    for (sample_id, contig_id), group in depth.groupby(["sample_id", "contig_id"], sort=True):
+    for (sample_id, contig_id), group in depth.groupby(
+        ["sample_id", "contig_id"], sort=True
+    ):
         sample = str(sample_id)
         contig = str(contig_id)
         group = group.sort_values("pos0", kind="mergesort")
@@ -61,7 +68,9 @@ def build_anomaly_masks(
         if max_pos < 0:
             continue
         arr = np.zeros((max_pos + 1,), dtype=np.int32)
-        arr[group["pos0"].astype(int).to_numpy()] = group["depth"].astype(int).to_numpy()
+        arr[group["pos0"].astype(int).to_numpy()] = (
+            group["depth"].astype(int).to_numpy()
+        )
 
         if sample not in baseline_by_sample:
             raise ValueError(
@@ -106,9 +115,13 @@ def build_anomaly_masks(
     repeat_df = pd.DataFrame(repeat_rows)
     callable_df = pd.DataFrame(callable_rows)
     if not repeat_df.empty:
-        repeat_df = repeat_df.sort_values(["sample_id", "contig_id", "start", "end"], kind="mergesort")
+        repeat_df = repeat_df.sort_values(
+            ["sample_id", "contig_id", "start", "end"], kind="mergesort"
+        )
     if not callable_df.empty:
-        callable_df = callable_df.sort_values(["sample_id", "contig_id", "start", "end"], kind="mergesort")
+        callable_df = callable_df.sort_values(
+            ["sample_id", "contig_id", "start", "end"], kind="mergesort"
+        )
 
     out_repeat_regions_bed.parent.mkdir(parents=True, exist_ok=True)
     out_callable_regions_bed.parent.mkdir(parents=True, exist_ok=True)
@@ -119,7 +132,14 @@ def build_anomaly_masks(
     if callable_df.empty:
         out_callable_regions_bed.write_text("", encoding="utf-8")
     else:
-        callable_df.to_csv(out_callable_regions_bed, sep="\t", header=False, index=False)
+        callable_df.to_csv(
+            out_callable_regions_bed, sep="\t", header=False, index=False
+        )
+    logging.info(
+        "Wrote %d repeat intervals and %d callable intervals",
+        len(repeat_df),
+        len(callable_df),
+    )
 
 
 if "snakemake" in globals():

@@ -1,0 +1,1 @@
+query_peptide_hash	query_peptide_seq	query_aa_len	hit_rank	subject_id	subject_accession	subject_description	evalue	bitscore	identities	positives	gaps	align_len	query_start	query_end	subject_start	subject_end

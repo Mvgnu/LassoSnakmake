@@ -1,9 +1,7 @@
 rule build_codon_usage:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
-        contigs_tsv=f"{OUTPUT_DIR}/genomes/contigs.tsv",
-        contigs_fna=f"{OUTPUT_DIR}/genomes/contigs.fna",
-        cds_tsv=f"{OUTPUT_DIR}/genomes/cds.tsv",
+        ingest_status_tsv=f"{OUTPUT_DIR}/genomes/ingest_status.tsv",
         orfs_tsv=lambda wc: f"{OUTPUT_DIR}/orfs/orfs.tsv"
         if str(config.get("conservation", {}).get("codon_usage_basis", "cds")) == "six_frame_highconf"
         else [],

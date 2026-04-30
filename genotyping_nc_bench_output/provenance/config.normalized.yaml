@@ -1,0 +1,335 @@
+cds_annotation:
+  enabled: false
+  libraries:
+    hmms: []
+    proteins: []
+  mode: import_only
+  orthogroups:
+    enabled: true
+  precedence:
+    annotation:
+    - imported_curated
+    - pgap_import
+    - bakta
+    - diamond
+    - hmmer
+    - genome_ingest
+    structure:
+    - imported_curated
+    - pgap_import
+    - bakta_regions
+    - pyrodigal
+    - homology_rescued
+    - genome_ingest
+  projection:
+    discover_novel_cds: false
+    enabled: true
+    include_novel_in_proteome: false
+    novel_caller: pyrodigal
+    strategy: consensus_chain
+  reference:
+    bakta:
+      db: null
+      db_type: light
+      enabled: false
+      use_regions_from_structural_catalog: true
+    imported:
+      cds_tsv: null
+      gbk: null
+      gff3: null
+    pgap_import:
+      enabled: false
+      gbk: null
+      gff3: null
+    prefer_imported_structural: true
+    pyrodigal:
+      closed_ends: false
+      enabled: false
+      mask_unknown_regions: true
+      min_gene_nt: 90
+      mode: single
+      training_file: null
+      translation_table: auto
+codon_usage:
+  enabled: false
+conservation:
+  codon_usage_basis: cds
+  codon_usage_pseudocount: 1.0
+  codon_usage_scope: per_genome
+  enabled: false
+  frameaware_enabled: false
+  frameaware_null_basis: frame_agnostic_other_frames
+  frameaware_other_frame_selection: cycle
+  reference_family_baseline_enabled: false
+  reference_family_faa: null
+  reference_family_metric: top_n_mean_identity
+  reference_family_null_baseline_enabled: false
+  reference_family_source: dataset
+  reference_family_top_n: 5
+  selection_scope: global
+  selection_source: esm_orf_scores
+  shuffle_iterations: 50
+  shuffle_mode: weighted_synonymous_replacement
+  top_n: 10
+dataset:
+  cterm_extension_max_aa: 4
+  cterm_extension_min_aa: 0
+  enabled: false
+  lab_csv: input/lab_core_lasso.tsv
+  min_core_aa: 6
+  nterm_extension_max_aa: 100
+  nterm_extension_min_aa: 8
+  source_input_dir: null
+  source_limit_gbks: 0
+  source_region_filter:
+    accession_feature_types:
+    - CDS
+    accession_qualifiers:
+    - protein_id
+    - locus_tag
+    - gene
+    - old_locus_tag
+    anchor_accession_column: null
+    anchor_csv: null
+    anchor_csv_delimiter: null
+    enabled: false
+    feature_qualifier: product
+    feature_type: region
+    feature_value: lassopeptide
+    flank_nt: 20000
+    mode: accession_window
+embeddings:
+  backend: esm2
+  chunk_overhang: 0
+  device: cpu
+  enabled: false
+  layer: -1
+  max_residues: 1022
+  model: facebook/esm2_t6_8M_UR50D
+evaluation_holdout:
+  blast_enabled: false
+  blast_method: blastp_loo
+  blastp_bin: blastp
+  chunk_overhang: 0
+  cluster_hits: false
+  device: cpu
+  enabled: false
+  esm_enabled: true
+  hmm_enabled: false
+  hmm_method: hmm_loo
+  hmmbuild_bin: hmmbuild
+  hmmsearch_bin: hmmsearch
+  layer: -1
+  limit_gbks: 0
+  limit_loci: 0
+  mafft_bin: mafft
+  max_residues: 1022
+  method: esm_cosine_loo
+  model: facebook/esm2_t6_8M_UR50D
+  reference_top_n: 5
+  search_scope: genome_wide
+  top_k_candidates: 10
+  truth_source: dataset
+  validated_faa: input/validated_precursors.faa
+  window_nt: 20000
+genetic_table: 11
+genome_ingest:
+  enabled: false
+  fail_on_malformed_gbk: false
+  limit_gbks: 12
+  region_filter:
+    accession_feature_types:
+    - CDS
+    accession_qualifiers:
+    - protein_id
+    - locus_tag
+    - gene
+    - old_locus_tag
+    anchor_accession_column: null
+    anchor_csv: null
+    anchor_csv_delimiter: null
+    enabled: false
+    feature_qualifier: product
+    feature_type: region
+    feature_value: lassopeptide
+    flank_nt: 20000
+    mode: feature_qualifier
+genotyping:
+  consensus:
+    base_policy: strict
+    indel_mask_window_bp: 10
+    indel_policy: strict
+    mask_ambiguous_with_n: true
+  effects:
+    enabled: false
+    scope: cds
+  enabled: true
+  fixed_af_min: 0.85
+  high_unmapped_rate_threshold: 0.2
+  large_gap_threshold: 0.1
+  low_mapping_rate_threshold: 0.8
+  mapper: bwa
+  min_baseq: 20
+  min_mapq: 20
+  min_variant_depth: 10
+  min_variant_qual: 20.0
+  mixed_af_max: 0.85
+  mixed_af_min: 0.15
+  mixed_variant_fraction_warn: 0.1
+  mode: emit_consensus_contigs
+  ploidy: 1
+  reference_fna: /Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/input/genotyping/NC_000962.3.fasta
+  reference_gbk: null
+  repeat_depth_ratio: 3.0
+  repeat_window_nt: 200
+  samples_tsv: /Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/input/genotyping/samples.tsv
+  threads: 4
+  tools:
+    bcftools: bcftools
+    bowtie2: bowtie2
+    bowtie2_build: bowtie2-build
+    bwa: bwa
+    fastp: fastp
+    samtools: samtools
+genotyping_baseline:
+  consensus:
+    enabled: true
+    iupac_enabled: true
+  enabled: true
+  fixed_af_min: 0.6
+  high_unmapped_rate_threshold: 0.2
+  large_gap_threshold: 0.1
+  low_mapping_rate_threshold: 0.8
+  mapper: bwa
+  min_baseq: 20
+  min_mapq: 20
+  min_variant_depth: 10
+  min_variant_qual: 20.0
+  mixed_af_max: 0.6
+  mixed_af_min: 0.4
+  mixed_variant_fraction_warn: 0.1
+  ploidy: 1
+  prodigal:
+    enabled: false
+  reference_fna: /Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/input/genotyping/NC_000962.3.fasta
+  reference_gbk: null
+  repeat_depth_ratio: 3.0
+  repeat_window_nt: 200
+  samples_tsv: /Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/input/genotyping/samples.tsv
+  snpeff:
+    enabled: false
+  threads: 4
+  tools:
+    bcftools: bcftools
+    bgzip: bgzip
+    bowtie2: bowtie2
+    bowtie2_build: bowtie2-build
+    bwa: bwa
+    fastp: fastp
+    prodigal: prodigal
+    samtools: samtools
+    snpeff: snpEff
+    tabix: tabix
+genotyping_bench:
+  compare_consensus: false
+  compare_proteome: false
+  enabled: true
+input_dir: input
+orf_harvesting:
+  enabled: false
+  include_cds: false
+  max_aa: 300
+  min_aa: 20
+  min_reporting_aa: 30
+  min_reporting_genomes: 2
+  recurrence_blast:
+    batch_size: 5
+    containment_identity_fraction: 0.8
+    database: nr
+    email: null
+    enabled: false
+    max_wait_minutes: 180
+    min_occurrence_count: 20
+    poll_interval_seconds: 60
+    program: blastp
+    submit_interval_seconds: 10
+    tool: LabRotation2026
+    top_hits: 5
+    url: https://blast.ncbi.nlm.nih.gov/Blast.cgi
+  scheduler_cores: 1
+  start_codons:
+  - ATG
+  - GTG
+  - TTG
+output_dir: /Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/genotyping_nc_bench_output
+peptide_mapping:
+  enabled: false
+  query_tsv: null
+  source: dataset
+pipeline_core:
+  enabled: true
+probe_validation:
+  backend: aa_composition
+  batch_size: 32
+  chunk_stride: 0
+  device: cpu
+  enabled: false
+  layer: -1
+  max_aa: 120
+  max_batch_residues: 12000
+  max_residues: 1022
+  min_aa: 20
+  model: facebook/esm2_t6_8M_UR50D
+  n_decoys: 2000
+  positive_faa: input/validated_precursors.faa
+  positive_source: dataset
+  top_n: 5
+qc_validation:
+  enabled: false
+  top_n: 25
+ranking:
+  cluster_input_mode: top_n_per_genome
+  cluster_top_n_per_genome: 50
+  enabled: false
+  min_rule_score: null
+  primary_score: esm_top_n_mean_similarity
+  top_n_per_genome: 0
+  weights:
+    blast_bitscore: 0.0
+    blast_top_n_mean_similarity: 0.0
+    esm_similarity_score: 0.0
+    esm_top_n_mean_similarity: 1.0
+    hmm_bitscore: 0.0
+    hmm_hit: 0.0
+    rule_score: 0.0
+reporting:
+  enabled: false
+  top_n: 50
+scoring:
+  blast_enabled: false
+  blast_max_target_seqs: 0
+  blast_top_n: 5
+  blastp_bin: blastp
+  enabled: false
+  esm_enabled: true
+  esm_reference_ids: null
+  esm_reference_pt: null
+  esm_score_batch_size: 2048
+  esm_score_mode: top_n_mean
+  esm_top_n: 5
+  hmm_build_faa: null
+  hmm_enabled: true
+  hmm_evalue_cutoff: 0.01
+  hmm_profile: input/classifier.hmm
+  hmm_profile_mode: build_from_dataset
+  hmmbuild_bin: hmmbuild
+  hmmsearch_bin: hmmsearch
+  mafft_bin: mafft
+  reference_faa: null
+  reference_source: dataset
+  rules_allow_inverted: false
+  rules_enabled: false
+  rules_json: null
+  rules_min_leader_aa: 10
+  rules_top_n_predictions: 3
+seed: 42

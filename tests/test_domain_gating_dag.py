@@ -150,6 +150,56 @@ def test_dag_resolves_with_conservation_esm_selection_source_without_ranking(
     _run_dryrun(cfg_path)
 
 
+def test_dag_resolves_with_optional_rules_retrieval(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["scoring"]["enabled"] = True
+    cfg["scoring"]["rules_enabled"] = True
+    cfg["scoring"]["rules_json"] = "../scoring-and-benching/rules.json"
+    cfg["ranking"]["enabled"] = True
+    cfg["ranking"]["primary_score"] = "rule_score"
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_dataset_alternate_source_branch(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["dataset"]["source_input_dir"] = "tests/fixtures/gbk"
+    cfg["dataset"]["source_limit_gbks"] = 2
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_dataset_source_weighted_family_null_baseline(
+    tmp_path: Path,
+) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["dataset"]["source_input_dir"] = "tests/fixtures/gbk"
+    cfg["dataset"]["source_limit_gbks"] = 2
+    cfg.setdefault("codon_usage", {})
+    cfg["codon_usage"]["enabled"] = True
+    cfg["conservation"]["enabled"] = True
+    cfg["conservation"]["shuffle_mode"] = "weighted_synonymous_replacement"
+    cfg["conservation"]["codon_usage_scope"] = "per_genome"
+    cfg["conservation"]["codon_usage_basis"] = "cds"
+    cfg["conservation"]["reference_family_source"] = "dataset"
+    cfg["conservation"]["reference_family_null_baseline_enabled"] = True
+    cfg["qc_validation"]["enabled"] = False
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
 def test_dag_resolves_with_optional_genotyping_domain(tmp_path: Path) -> None:
     cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
     cfg["output_dir"] = str(tmp_path / "out")
@@ -158,6 +208,27 @@ def test_dag_resolves_with_optional_genotyping_domain(tmp_path: Path) -> None:
     cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
     cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
     cfg["genotyping"]["reference_gbk"] = None
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_genotyping_effects_and_cds_annotation(tmp_path: Path) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg.setdefault("genotyping", {})
+    cfg["genotyping"]["enabled"] = True
+    cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg["genotyping"]["reference_gbk"] = None
+    cfg.setdefault("genotyping", {}).setdefault("effects", {})
+    cfg["genotyping"]["effects"]["enabled"] = True
+    cfg.setdefault("cds_annotation", {})
+    cfg["cds_annotation"]["enabled"] = True
+    cfg["conservation"]["enabled"] = False
+    cfg["qc_validation"]["enabled"] = False
 
     cfg_path = tmp_path / "config.yaml"
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
@@ -210,6 +281,33 @@ def test_dag_resolves_with_optional_genotyping_bench_domain(tmp_path: Path) -> N
     cfg["genotyping_baseline"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
     cfg["genotyping_baseline"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
     cfg["genotyping_bench"] = {"enabled": True, "compare_consensus": False, "compare_proteome": False}
+    cfg["qc_validation"]["enabled"] = False
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    _run_dryrun(cfg_path)
+
+
+def test_dag_resolves_with_genotyping_effects_and_weighted_family_conservation(
+    tmp_path: Path,
+) -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "tests/config.smoke.yaml").read_text(encoding="utf-8"))
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg.setdefault("codon_usage", {})
+    cfg["codon_usage"]["enabled"] = True
+    cfg["conservation"]["enabled"] = True
+    cfg["conservation"]["shuffle_mode"] = "weighted_synonymous_replacement"
+    cfg["conservation"]["codon_usage_scope"] = "per_genome"
+    cfg["conservation"]["codon_usage_basis"] = "cds"
+    cfg["conservation"]["reference_family_baseline_enabled"] = True
+    cfg["conservation"]["reference_family_source"] = "dataset"
+    cfg.setdefault("genotyping", {})
+    cfg["genotyping"]["enabled"] = True
+    cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg.setdefault("genotyping", {}).setdefault("effects", {})
+    cfg["genotyping"]["effects"]["enabled"] = True
     cfg["qc_validation"]["enabled"] = False
 
     cfg_path = tmp_path / "config.yaml"

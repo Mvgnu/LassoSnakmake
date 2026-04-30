@@ -1,6 +1,7 @@
 ---
 name: "conservation_frameaware"
 description: "Optional frame-aware translated survival/identity conservation metrics"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/rules/conservation.smk"
@@ -13,7 +14,7 @@ exports:
 consumes:
   - "ranking.output/scoring/retrieved_orfs.tsv (selection_source=ranking)"
   - "scoring.output/scoring/esm_orf_scores.tsv (selection_source=esm_orf_scores)"
-  - "orf_harvesting.output/orfs/orfs.tsv"
+  - "orf_harvesting.output/orfs/orf_index.sqlite"
   - "genome_ingest.output/genomes/contigs.fna"
   - "codon_usage.output/genomes/codon_usage.json (required when shuffle_mode=weighted_synonymous_replacement)"
 verification:
@@ -41,7 +42,7 @@ status: "active"
 - Candidate selection breadth is explicit:
   - `conservation.selection_scope=global` selects the global top `conservation.top_n`
   - `conservation.selection_scope=per_genome` selects the top `conservation.top_n` within each genome
-- Uses real ORF coordinates from `orfs.tsv` and contig FASTA.
+- Uses real ORF coordinates from the ORF SQLite index and contig FASTA.
 - Applies frame-aware translation with configured `genetic_table` (default 11).
 - Frame semantics are explicit:
   - frame-aware conservation operates on ORF-local DNA slices.
@@ -51,6 +52,24 @@ status: "active"
   - seed = blake2b(orf_id) XOR config.seed
 - Uses the same `conservation.shuffle_mode` contract as primary conservation.
   - includes `weighted_synonymous_replacement` with codon usage profiles selected by `conservation.codon_usage_scope`.
+- Optional reference-family peptide baseline mirrors the primary conservation domain:
+  - enabled by `conservation.reference_family_baseline_enabled=true`
+  - uses the configured input-family source and metric
+  - emits a separate family-relative z-score alongside frame-aware survival/identity metrics
+- Optional reference-family null calibration mirrors the primary conservation domain:
+  - enabled by `conservation.reference_family_null_baseline_enabled=true`
+  - requires `conservation.reference_family_source=dataset`
+  - calibrates against dataset-family ORFs using the same frame-aware null configuration:
+    - same `conservation.shuffle_mode`
+    - same `conservation.frameaware_null_basis`
+    - same `conservation.frameaware_other_frame_selection`
+    - same `conservation.shuffle_iterations`
+    - same `genetic_table`
+  - emits:
+    - `reference_family_null_z_identity_baseline_mean`
+    - `reference_family_null_z_identity_baseline_std`
+    - `reference_family_null_z_identity_relative`
+  - this interprets frame-aware `z_identity` against the known family under the same null, not instead of `z_identity`
 - Null-model basis is explicit:
   - `conservation.frameaware_null_basis = translated_frame_synonymous`:
     - synonymous shuffling is applied in codons of the translated frame itself (after frame offset),
@@ -86,6 +105,15 @@ Required columns:
 - Notes field carries stable coercion tags when undefined identities are normalized:
   - `observed_identity=undefined_to_zero`
   - `null_identity_nan_to_zero=true`
+Optional columns when `conservation.reference_family_baseline_enabled=true`:
+- reference_family_identity_score
+- reference_family_identity_baseline_mean
+- reference_family_identity_baseline_std
+- reference_family_identity_z
+Optional columns when `conservation.reference_family_null_baseline_enabled=true`:
+- reference_family_null_z_identity_baseline_mean
+- reference_family_null_z_identity_baseline_std
+- reference_family_null_z_identity_relative
 
 ## Test Strategy
 - Determinism test with seed=42 on synthetic fixtures.

@@ -1,6 +1,7 @@
 ---
 name: "qc_validation"
 description: "Cross-domain correctness checks + determinism checks + pipeline sanity assertions"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/rules/qc_validation.smk"

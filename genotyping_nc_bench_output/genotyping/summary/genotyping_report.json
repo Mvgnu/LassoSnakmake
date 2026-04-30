@@ -1,0 +1,40 @@
+{
+  "config_hash": "7964e05cbb038df4bbacfeac32d2511c4fc64fe8dbae81321cf8b3598f582e51",
+  "evidence_summary": {
+    "pileup_del_events_n": 247124,
+    "pileup_ins_events_n": 18124,
+    "pileup_mean_dp": 84.58031144282758,
+    "pileup_positions_n": 8823064
+  },
+  "per_sample_summary": {
+    "ERR2706950": {
+      "mapping_rate": 0.9141846815593948,
+      "outlier_count": 0,
+      "variant_ambiguous": 40,
+      "variant_count": 2722,
+      "variant_fixed": 2563,
+      "variant_mixed": 119
+    },
+    "ERR3324331": {
+      "mapping_rate": 0.4266880580357143,
+      "outlier_count": 3,
+      "variant_ambiguous": 9,
+      "variant_count": 1072,
+      "variant_fixed": 1011,
+      "variant_mixed": 52
+    }
+  },
+  "reference_id": "427dc8cea7ffbbac1b0baa31362bb7a30cac0a3ca9052d73634adf9122a63b28",
+  "run_id": "run_20260429T084835Z_82c5b0d5",
+  "samples_n": 2,
+  "totals": {
+    "variant_count_ambiguous": 49,
+    "variant_count_fixed": 3574,
+    "variant_count_mixed": 171
+  },
+  "warnings": [
+    "contamination_suspected",
+    "high_unmapped_rate",
+    "low_mapping_rate"
+  ]
+}

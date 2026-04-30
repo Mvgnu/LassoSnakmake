@@ -1,13 +1,16 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
 import subprocess
-from pathlib import Path
 import sys
 import tempfile
+from pathlib import Path
 
+import pandas as pd
 from Bio import SeqIO
 from Bio.SeqRecord import SeqRecord
-import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -37,7 +40,9 @@ def build_baseline_consensus(
     sample_ids = sorted(samples["sample_id"].astype(str).tolist())
 
     query_samples = run_checked([bcftools, "query", "-l", str(raw_vcf_gz)])
-    vcf_samples = {line.strip() for line in query_samples.stdout.splitlines() if line.strip()}
+    vcf_samples = {
+        line.strip() for line in query_samples.stdout.splitlines() if line.strip()
+    }
     missing = [sample_id for sample_id in sample_ids if sample_id not in vcf_samples]
     if missing:
         raise ValueError(f"Baseline raw VCF is missing sample columns: {missing}")
@@ -68,7 +73,16 @@ def build_baseline_consensus(
             )
             run_checked([bcftools, "index", "-f", str(sample_vcf)])
 
-            cmd = [bcftools, "consensus", "-f", str(reference_fna), "-s", sample_id, "-c", str(sample_chain)]
+            cmd = [
+                bcftools,
+                "consensus",
+                "-f",
+                str(reference_fna),
+                "-s",
+                sample_id,
+                "-c",
+                str(sample_chain),
+            ]
             if bool(iupac_enabled):
                 cmd.append("--iupac-codes")
             cmd.append(str(sample_vcf))

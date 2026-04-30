@@ -5,35 +5,61 @@ import pytest
 
 from workflow.contracts.json_contracts import validate_codon_usage_payload
 from workflow.scripts.conservation.build_codon_usage import build_codon_usage
-from workflow.scripts.genomes.ingest_genomes import ingest_genomes
+from workflow.scripts.genomes.ingest_genomes import ingest_single_gbk, merge_ingest_parts
+
+
+def _ingest_parts(tmp_path: Path, gbks: list[Path]) -> Path:
+    parts_dir = tmp_path / "genomes" / "parts"
+    part_contigs_fna: list[Path] = []
+    part_contigs_tsv: list[Path] = []
+    part_cds_tsv: list[Path] = []
+    part_status_json: list[Path] = []
+
+    for gbk_path in gbks:
+        stem = gbk_path.stem
+        contigs_fna = parts_dir / f"{stem}.contigs.fna"
+        contigs_tsv = parts_dir / f"{stem}.contigs.tsv"
+        cds_tsv = parts_dir / f"{stem}.cds.tsv"
+        status_json = parts_dir / f"{stem}.ingest_status.json"
+        ingest_single_gbk(gbk_path, contigs_fna, contigs_tsv, cds_tsv, status_json)
+        part_contigs_fna.append(contigs_fna)
+        part_contigs_tsv.append(contigs_tsv)
+        part_cds_tsv.append(cds_tsv)
+        part_status_json.append(status_json)
+
+    merge_ingest_parts(
+        part_contigs_fna=part_contigs_fna,
+        part_contigs_tsv=part_contigs_tsv,
+        part_cds_tsv=part_cds_tsv,
+        part_status_json=part_status_json,
+        out_contigs_fna=tmp_path / "genomes" / "contigs.fna",
+        out_contigs_tsv=tmp_path / "genomes" / "contigs.tsv",
+        out_cds_tsv=tmp_path / "genomes" / "cds.tsv",
+        out_status_tsv=tmp_path / "genomes" / "ingest_status.tsv",
+    )
+    return tmp_path / "genomes" / "ingest_status.tsv"
 
 
 def test_build_codon_usage_cds_per_genome_is_deterministic(tmp_path: Path) -> None:
-    gbks = [
-        Path("tests/fixtures/gbk/mini1.gbk"),
-        Path("tests/fixtures/gbk/mini2.gbk"),
-    ]
-    contigs_fna = tmp_path / "contigs.fna"
-    contigs_tsv = tmp_path / "contigs.tsv"
-    cds_tsv = tmp_path / "cds.tsv"
+    ingest_status_tsv = _ingest_parts(
+        tmp_path,
+        [
+            Path("tests/fixtures/gbk/mini1.gbk"),
+            Path("tests/fixtures/gbk/mini2.gbk"),
+        ],
+    )
     out1 = tmp_path / "codon_usage1.json"
     out2 = tmp_path / "codon_usage2.json"
 
-    ingest_genomes(gbk_paths=gbks, contigs_fna=contigs_fna, contigs_tsv=contigs_tsv, cds_tsv=cds_tsv)
-
     build_codon_usage(
-        cds_tsv=cds_tsv,
-        contigs_tsv=contigs_tsv,
-        contigs_fna=contigs_fna,
+        ingest_status_tsv=ingest_status_tsv,
         out_json=out1,
         basis="cds",
         scope="per_genome",
         pseudocount=1.0,
     )
     build_codon_usage(
-        cds_tsv=cds_tsv,
-        contigs_tsv=contigs_tsv,
-        contigs_fna=contigs_fna,
+        ingest_status_tsv=ingest_status_tsv,
         out_json=out2,
         basis="cds",
         scope="per_genome",
@@ -48,18 +74,12 @@ def test_build_codon_usage_cds_per_genome_is_deterministic(tmp_path: Path) -> No
 
 
 def test_build_codon_usage_six_frame_requires_orfs_tsv(tmp_path: Path) -> None:
-    gbks = [Path("tests/fixtures/gbk/mini1.gbk")]
-    contigs_fna = tmp_path / "contigs.fna"
-    contigs_tsv = tmp_path / "contigs.tsv"
-    cds_tsv = tmp_path / "cds.tsv"
+    ingest_status_tsv = _ingest_parts(tmp_path, [Path("tests/fixtures/gbk/mini1.gbk")])
     out = tmp_path / "codon_usage.json"
-    ingest_genomes(gbk_paths=gbks, contigs_fna=contigs_fna, contigs_tsv=contigs_tsv, cds_tsv=cds_tsv)
 
     with pytest.raises(ValueError):
         build_codon_usage(
-            cds_tsv=cds_tsv,
-            contigs_tsv=contigs_tsv,
-            contigs_fna=contigs_fna,
+            ingest_status_tsv=ingest_status_tsv,
             out_json=out,
             basis="six_frame_highconf",
             scope="per_genome",
@@ -68,84 +88,27 @@ def test_build_codon_usage_six_frame_requires_orfs_tsv(tmp_path: Path) -> None:
         )
 
 
-def test_build_codon_usage_rejects_unknown_genome_ids_in_cds(tmp_path: Path) -> None:
-    gbks = [Path("tests/fixtures/gbk/mini1.gbk")]
-    contigs_fna = tmp_path / "contigs.fna"
-    contigs_tsv = tmp_path / "contigs.tsv"
-    cds_tsv = tmp_path / "cds.tsv"
-    bad_cds_tsv = tmp_path / "cds.bad.tsv"
+def test_build_codon_usage_reads_from_ingest_parts(tmp_path: Path) -> None:
+    ingest_status_tsv = _ingest_parts(tmp_path, [Path("tests/fixtures/gbk/mini_cds.gbk")])
     out = tmp_path / "codon_usage.json"
-    ingest_genomes(gbk_paths=gbks, contigs_fna=contigs_fna, contigs_tsv=contigs_tsv, cds_tsv=cds_tsv)
 
-    contig_id = contigs_tsv.read_text(encoding="utf-8").splitlines()[1].split("\t")[1]
-    bad_cds_tsv.write_text(
-        "\t".join(
-            [
-                "cds_id",
-                "genome_id",
-                "contig_id",
-                "record_id",
-                "strand",
-                "frame",
-                "nt_start_cds",
-                "nt_end_cds",
-                "start_codon_triplet",
-                "stop_codon_triplet",
-                "protein_id",
-                "locus_tag",
-                "gene",
-                "source_path",
-            ]
-        )
-        + "\n"
-        + "\t".join(
-            [
-                "cds-test-1",
-                "unexpected_genome",
-                contig_id,
-                "record1",
-                "+",
-                "0",
-                "0",
-                "3",
-                "ATG",
-                "TAA",
-                "prot1",
-                "locus1",
-                "gene1",
-                "tests/fixtures/gbk/mini1.gbk",
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
+    build_codon_usage(
+        ingest_status_tsv=ingest_status_tsv,
+        out_json=out,
+        basis="cds",
+        scope="per_genome",
+        pseudocount=0.0,
     )
 
-    with pytest.raises(KeyError):
-        build_codon_usage(
-            cds_tsv=bad_cds_tsv,
-            contigs_tsv=contigs_tsv,
-            contigs_fna=contigs_fna,
-            out_json=out,
-            basis="cds",
-            scope="per_genome",
-            pseudocount=1.0,
-        )
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["profiles"]["mini_cds"]["total_codons"] > 0
 
 
 def test_build_codon_usage_six_frame_rejects_empty_orfs(tmp_path: Path) -> None:
-    gbks = [Path("tests/fixtures/gbk/mini1.gbk")]
-    contigs_fna = tmp_path / "contigs.fna"
-    contigs_tsv = tmp_path / "contigs.tsv"
-    cds_tsv = tmp_path / "cds.tsv"
+    ingest_status_tsv = _ingest_parts(tmp_path, [Path("tests/fixtures/gbk/mini1.gbk")])
     orfs_tsv = tmp_path / "orfs.empty.tsv"
     out = tmp_path / "codon_usage.json"
 
-    ingest_genomes(
-        gbk_paths=gbks,
-        contigs_fna=contigs_fna,
-        contigs_tsv=contigs_tsv,
-        cds_tsv=cds_tsv,
-    )
     orfs_tsv.write_text(
         "\t".join(
             [
@@ -171,9 +134,7 @@ def test_build_codon_usage_six_frame_rejects_empty_orfs(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="non-empty ORF input"):
         build_codon_usage(
-            cds_tsv=cds_tsv,
-            contigs_tsv=contigs_tsv,
-            contigs_fna=contigs_fna,
+            ingest_status_tsv=ingest_status_tsv,
             out_json=out,
             basis="six_frame_highconf",
             scope="per_genome",

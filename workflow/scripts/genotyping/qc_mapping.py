@@ -1,13 +1,16 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
 import gzip
 import re
-from pathlib import Path
 import sys
+from pathlib import Path
 
-from Bio import SeqIO
 import numpy as np
 import pandas as pd
+from Bio import SeqIO
 
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -17,8 +20,12 @@ from workflow.contracts.tsv import (
     validate_genotyping_coverage_summary_tsv,
     validate_genotyping_mapping_qc_tsv,
 )
-from workflow.scripts.genotyping.common import require_binary, run_checked, sha256_file, write_tsv
-
+from workflow.scripts.genotyping.common import (
+    require_binary,
+    run_checked,
+    sha256_file,
+    write_tsv,
+)
 
 TOTAL_RE = re.compile(r"^\s*([0-9]+)\s+\+\s+[0-9]+\s+in total")
 MAPPED_RE = re.compile(r"^\s*([0-9]+)\s+\+\s+[0-9]+\s+mapped")
@@ -63,7 +70,10 @@ def qc_mapping(
     manifest = pd.read_csv(alignment_manifest_tsv, sep="\t")
     if manifest.empty:
         raise ValueError("Alignment manifest is empty")
-    contig_lengths = {record.id: len(record.seq) for record in SeqIO.parse(str(reference_fna), "fasta")}
+    contig_lengths = {
+        record.id: len(record.seq)
+        for record in SeqIO.parse(str(reference_fna), "fasta")
+    }
     if not contig_lengths:
         raise ValueError("Reference FASTA contains no contigs")
 
@@ -79,10 +89,14 @@ def qc_mapping(
             bam_path = Path(str(row.bam_path))
             mapper = str(row.mapper)
             if not bam_path.exists():
-                raise FileNotFoundError(f"BAM file missing for sample '{sample_id}': {bam_path}")
+                raise FileNotFoundError(
+                    f"BAM file missing for sample '{sample_id}': {bam_path}"
+                )
 
             flagstat = run_checked([samtools, "flagstat", str(bam_path)])
-            total_reads, mapped_reads, properly_paired = _parse_flagstat(flagstat.stdout)
+            total_reads, mapped_reads, properly_paired = _parse_flagstat(
+                flagstat.stdout
+            )
 
             depth_cmd = run_checked([samtools, "depth", "-aa", str(bam_path)])
             depth_by_contig: dict[str, np.ndarray] = {}
@@ -100,7 +114,9 @@ def qc_mapping(
                         f"samtools depth output reported unknown contig '{contig_id}' for sample '{sample_id}'"
                     )
                 if contig_id not in depth_by_contig:
-                    depth_by_contig[contig_id] = np.zeros((int(contig_lengths[contig_id]),), dtype=np.int32)
+                    depth_by_contig[contig_id] = np.zeros(
+                        (int(contig_lengths[contig_id]),), dtype=np.int32
+                    )
                 idx = pos1 - 1
                 if 0 <= idx < depth_by_contig[contig_id].shape[0]:
                     depth_by_contig[contig_id][idx] = depth
@@ -124,14 +140,22 @@ def qc_mapping(
                     }
                 )
 
-            flat = np.concatenate(all_depths) if all_depths else np.zeros((0,), dtype=np.int32)
+            flat = (
+                np.concatenate(all_depths)
+                if all_depths
+                else np.zeros((0,), dtype=np.int32)
+            )
             mapping_rows.append(
                 {
                     "sample_id": sample_id,
                     "total_reads": int(total_reads),
                     "mapped_reads": int(mapped_reads),
-                    "mapping_rate": float(mapped_reads / total_reads) if total_reads > 0 else 0.0,
-                    "properly_paired_rate": float(properly_paired / total_reads) if total_reads > 0 else 0.0,
+                    "mapping_rate": float(mapped_reads / total_reads)
+                    if total_reads > 0
+                    else 0.0,
+                    "properly_paired_rate": float(properly_paired / total_reads)
+                    if total_reads > 0
+                    else 0.0,
                     "duplicate_rate": None,
                     "mean_depth": float(np.mean(flat)) if flat.size else 0.0,
                     "median_depth": float(np.median(flat)) if flat.size else 0.0,

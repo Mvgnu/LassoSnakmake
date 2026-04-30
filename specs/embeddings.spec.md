@@ -1,15 +1,14 @@
 ---
 name: "embeddings"
 description: "Compute ESM2 embeddings for candidate peptides with deterministic ordering and metadata"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/rules/embeddings.smk"
     - "workflow/scripts/embeddings/embed_candidates.py"
-    - "workflow/scripts/embeddings/esm_long_embedder.py"
   target:
     - "workflow/rules/embeddings.smk"
     - "workflow/scripts/embeddings/embed_candidates.py"
-    - "workflow/scripts/embeddings/esm_long_embedder.py"
 exports:
   - "output/embeddings/candidate_embeddings.pt"
   - "output/embeddings/candidate_ids.txt"
@@ -36,12 +35,13 @@ status: "active"
 - Model configuration is recorded in embeddings_meta.json:
   - model name, layer, pooling, device, dtype, seed
 - Backend behavior:
-  - `backend=esm2` uses local utility `workflow/scripts/embeddings/esm_long_embedder.py` with:
+  - `backend=esm2` uses a single public embedding entrypoint from `workflow/scripts/embeddings/embed_candidates.py` with:
     - masked mean pooling over residues (BOS/EOS/PAD excluded)
     - long-sequence chunking with residue-consensus overlap stitching:
       - overlapping residue positions are averaged first across chunks
       - sequence embedding is then mean-pooled over the stitched residue track
     - fixed embedding batch execution (`100` sequences per forward batch)
+  - `workflow/scripts/embeddings/embed_candidates.py` owns both dataset ordering / contract IO and ESM2 model execution.
   - any non-`esm2` backend value is rejected (no composition/fallback embeddings).
   - `backend=esm2` fails fast if `transformers` is unavailable (no silent fallback).
 - Config surface:

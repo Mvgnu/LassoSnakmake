@@ -1,0 +1,4 @@
+sample_id	outlier_type	severity	metric_name	metric_value	threshold	evidence_ref	followup_hint
+ERR3324331	contamination_suspected	warn	mapping_unmapped_combined	0.5733119419642857	0.2	/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/genotyping_nc_bench_output/genotyping_baseline/qc/mapping_qc.tsv	run contamination and insertion-content follow-up on unmapped reads
+ERR3324331	high_unmapped_rate	warn	unmapped_rate	0.5733119419642857	0.2	/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/genotyping_nc_bench_output/genotyping_baseline/qc/mapping_qc.tsv	inspect unmapped reads and potential non-reference content
+ERR3324331	low_mapping_rate	warn	mapping_rate	0.4266880580357143	0.8	/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/genotyping_nc_bench_output/genotyping_baseline/qc/mapping_qc.tsv	inspect mapping and contamination indicators

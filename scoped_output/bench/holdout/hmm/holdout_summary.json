@@ -1,0 +1,34 @@
+{
+  "candidate_count": {
+    "max": 7,
+    "mean": 1.467153284671533,
+    "min": 0
+  },
+  "candidate_count_orf_raw": {
+    "max": 20,
+    "mean": 1.740264650283554,
+    "min": 0
+  },
+  "cases_evaluated": 274,
+  "cluster_hits": true,
+  "config_hash": "63c3bdb8c2de299c4ea124a95c8d078a45b5c73d31bdc61fcfd8ef24b1a11b3f",
+  "heldout_truths_evaluated": 2645,
+  "method": "hmm_loo",
+  "model": "hmmsearch",
+  "ranking_topk": {
+    "top1": 0.33534971644612477,
+    "top10": 0.40226843100189036,
+    "top5": 0.40226843100189036,
+    "top50": 0.40226843100189036
+  },
+  "ranking_topk_orf_raw": {
+    "top1": 0.21172022684310018,
+    "top10": 0.38865784499054823,
+    "top5": 0.3606805293005671,
+    "top50": 0.40226843100189036
+  },
+  "reference_top_n": 5,
+  "run_id": "run_20260419T091427Z_30ca6fa7",
+  "search_scope": "genome_wide",
+  "top_k_candidates": 10
+}

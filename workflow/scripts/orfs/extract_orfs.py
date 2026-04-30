@@ -1,10 +1,14 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import sys
 from pathlib import Path
 
 import pandas as pd
 from Bio import SeqIO
 from Bio.Seq import Seq
-from Bio.SeqRecord import SeqRecord
 from workflow.contracts.ids import orf_id, peptide_hash
 from workflow.contracts.tsv import (
     validate_cds_features_tsv,
@@ -18,7 +22,10 @@ if str(ROOT) not in sys.path:
 
 
 from workflow.scripts.orfs.orf_extraction import chunk_orfs
-from workflow.scripts.utils.translation import DEFAULT_GENETIC_TABLE, translate_bacterial
+from workflow.scripts.utils.translation import (
+    DEFAULT_GENETIC_TABLE,
+    translate_bacterial,
+)
 
 
 def _build_orf_row(
@@ -74,6 +81,7 @@ def _merge_row(row_map: dict[str, dict[str, object]], row: dict[str, object]) ->
         row_map[oid] = row
 
 
+# we add the cds from the gbk to the orfs
 def _extract_cds_rows(
     cds_tsv: Path,
     contig_sequences: dict[str, str],
@@ -81,9 +89,14 @@ def _extract_cds_rows(
     max_aa: int,
     start_codons: set[str],
     genetic_table: int,
+    genome_id: str | None = None,
 ) -> list[dict[str, object]]:
     cds_df = pd.read_csv(cds_tsv, sep="\t")
     validate_cds_features_tsv(cds_df)
+    if genome_id is not None:
+        cds_df = cds_df[
+            cds_df["contig_id"].astype(str).isin(list(contig_sequences.keys()))
+        ].copy()
 
     rows: list[dict[str, object]] = []
     for row in cds_df.itertuples(index=False):
@@ -114,7 +127,10 @@ def _extract_cds_rows(
             else None
         )
         peptide = translate_bacterial(
-            dna, start_codon_to_met=True, table=int(genetic_table)
+            dna,
+            start_codon_to_met=True,
+            table=int(genetic_table),
+            start_codons=start_codons,
         )
         if not peptide:
             raise ValueError(
@@ -153,80 +169,86 @@ def harvest_orfs(
     include_cds: bool,
     start_codons: set[str],
     genetic_table: int = DEFAULT_GENETIC_TABLE,
+    genome_id: str | None = None,
 ) -> None:
-    contigs_df = pd.read_csv(contigs_tsv, sep="\t")
+    contigs_df = pd.read_csv(contigs_tsv, sep="\t", keep_default_na=False)
     validate_contigs_tsv(contigs_df)
+    if genome_id is not None:
+        genome_id_norm = str(genome_id)
+        contigs_df = contigs_df[
+            contigs_df["genome_id"].astype(str) == genome_id_norm
+        ].copy()
+        if contigs_df.empty:
+            raise ValueError(f"No contigs found for genome_id={genome_id_norm}")
     contig_to_genome = dict(zip(contigs_df["contig_id"], contigs_df["genome_id"]))
+    target_contig_ids = set(contig_to_genome.keys())
 
     row_map: dict[str, dict[str, object]] = {}
-    fasta_records: dict[str, SeqRecord] = {}
-    contig_sequences: dict[str, str] = {}
+    contig_sequences: dict[str, str] = {} if include_cds else {}
 
+    # iterate genome contigs fasta streaming one record at a time
     for record in SeqIO.parse(str(contigs_fna), "fasta"):
         contig_id = str(record.id)
-        genome_id = str(contig_to_genome[contig_id])
-        seq = record.seq
-        contig_sequences[contig_id] = str(seq).upper()
-        seq_len = len(seq)
+        if contig_id in target_contig_ids:
+            contig_genome_id = str(contig_to_genome[contig_id])
+            seq = record.seq
+            if include_cds:
+                contig_sequences[contig_id] = str(seq).upper()
+            seq_len = len(seq)
 
-        for orf in chunk_orfs(
-            seq,
-            "+",
-            0,
-            seq_len,
-            min_aa,
-            max_aa,
-            start_codons=start_codons,
-            genetic_table=int(genetic_table),
-        ):
-            row = _build_orf_row(
-                genome_id=genome_id,
-                contig_id=contig_id,
-                strand=orf.strand,
-                frame=int(orf.frame),
-                nt_start_orf=int(orf.genomic_start),
-                nt_end_orf=int(orf.genomic_end),
-                aa_len=int(orf.aa_len),
-                start_codon_triplet=orf.start_codon or None,
-                has_start_codon=bool(orf.has_start_codon),
-                stop_codon_present=bool(orf.stop_codon_present),
-                source="six_frame",
-                peptide_seq=orf.protein,
-            )
-            _merge_row(row_map, row)
-            fasta_records[str(row["orf_id"])] = SeqRecord(
-                Seq(orf.protein), id=str(row["orf_id"]), description=""
-            )
+            # here we call the actual logic to extract orfs
+            for orf in chunk_orfs(
+                seq,
+                "+",
+                0,
+                seq_len,
+                min_aa,
+                max_aa,
+                start_codons=start_codons,
+                genetic_table=int(genetic_table),
+            ):
+                row = _build_orf_row(
+                    genome_id=contig_genome_id,
+                    contig_id=contig_id,
+                    strand=orf.strand,
+                    frame=int(orf.frame),
+                    nt_start_orf=int(orf.genomic_start),
+                    nt_end_orf=int(orf.genomic_end),
+                    aa_len=int(orf.aa_len),
+                    start_codon_triplet=orf.start_codon or None,
+                    has_start_codon=bool(orf.has_start_codon),
+                    stop_codon_present=bool(orf.stop_codon_present),
+                    source="six_frame",
+                    peptide_seq=orf.protein,
+                )
+                _merge_row(row_map, row)
 
-        rc = seq.reverse_complement()
-        for orf in chunk_orfs(
-            rc,
-            "-",
-            0,
-            seq_len,
-            min_aa,
-            max_aa,
-            start_codons=start_codons,
-            genetic_table=int(genetic_table),
-        ):
-            row = _build_orf_row(
-                genome_id=genome_id,
-                contig_id=contig_id,
-                strand=orf.strand,
-                frame=int(orf.frame),
-                nt_start_orf=int(orf.genomic_start),
-                nt_end_orf=int(orf.genomic_end),
-                aa_len=int(orf.aa_len),
-                start_codon_triplet=orf.start_codon or None,
-                has_start_codon=bool(orf.has_start_codon),
-                stop_codon_present=bool(orf.stop_codon_present),
-                source="six_frame",
-                peptide_seq=orf.protein,
-            )
-            _merge_row(row_map, row)
-            fasta_records[str(row["orf_id"])] = SeqRecord(
-                Seq(orf.protein), id=str(row["orf_id"]), description=""
-            )
+            rc = seq.reverse_complement()
+            for orf in chunk_orfs(
+                rc,
+                "-",
+                0,
+                seq_len,
+                min_aa,
+                max_aa,
+                start_codons=start_codons,
+                genetic_table=int(genetic_table),
+            ):
+                row = _build_orf_row(
+                    genome_id=contig_genome_id,
+                    contig_id=contig_id,
+                    strand=orf.strand,
+                    frame=int(orf.frame),
+                    nt_start_orf=int(orf.genomic_start),
+                    nt_end_orf=int(orf.genomic_end),
+                    aa_len=int(orf.aa_len),
+                    start_codon_triplet=orf.start_codon or None,
+                    has_start_codon=bool(orf.has_start_codon),
+                    stop_codon_present=bool(orf.stop_codon_present),
+                    source="six_frame",
+                    peptide_seq=orf.protein,
+                )
+                _merge_row(row_map, row)
 
     if include_cds:
         cds_rows = _extract_cds_rows(
@@ -236,14 +258,10 @@ def harvest_orfs(
             max_aa,
             start_codons,
             int(genetic_table),
+            genome_id,
         )
         for row in cds_rows:
             _merge_row(row_map, row)
-            fasta_records[str(row["orf_id"])] = SeqRecord(
-                Seq(str(row["peptide_seq"])),
-                id=str(row["orf_id"]),
-                description="",
-            )
 
     df = pd.DataFrame(row_map.values())
     if df.empty:
@@ -272,12 +290,10 @@ def harvest_orfs(
 
     out_faa.parent.mkdir(parents=True, exist_ok=True)
     out_tsv.parent.mkdir(parents=True, exist_ok=True)
-
-    with out_faa.open("w", encoding="utf-8") as handle:
-        SeqIO.write(
-            sorted(fasta_records.values(), key=lambda rec: rec.id), handle, "fasta"
-        )
     df.to_csv(out_tsv, sep="\t", index=False)
+    with out_faa.open("w", encoding="utf-8") as handle:
+        for row in df.itertuples(index=False):
+            handle.write(f">{row.orf_id}\n{row.peptide_seq}\n")
 
 
 if "snakemake" in globals():
@@ -295,4 +311,5 @@ if "snakemake" in globals():
         bool(snakemake.params.include_cds),
         {str(codon).upper() for codon in snakemake.params.start_codons},
         int(snakemake.params.genetic_table),
+        str(getattr(snakemake.wildcards, "genome_id", "")).strip() or None,
     )

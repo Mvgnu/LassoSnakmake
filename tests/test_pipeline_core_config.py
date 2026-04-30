@@ -75,6 +75,18 @@ def test_normalize_config_rejects_hmm_build_from_fasta_without_source_faa() -> N
         normalize_config(invalid, schema)
 
 
+def test_normalize_config_rejects_blast_validated_faa_without_reference_faa() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["scoring"]["enabled"] = True
+    invalid["scoring"]["blast_enabled"] = True
+    invalid["scoring"]["reference_source"] = "validated_faa"
+    invalid["scoring"]["reference_faa"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
 def test_normalize_config_rejects_hmm_provided_mode_without_profile() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
@@ -82,6 +94,27 @@ def test_normalize_config_rejects_hmm_provided_mode_without_profile() -> None:
     invalid["scoring"]["hmm_enabled"] = True
     invalid["scoring"]["hmm_profile_mode"] = "provided"
     invalid["scoring"]["hmm_profile"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_rules_without_rules_json() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["scoring"]["enabled"] = True
+    invalid["scoring"]["rules_enabled"] = True
+    invalid["scoring"]["rules_json"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_rule_score_ranking_without_rules_scoring() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["ranking"]["primary_score"] = "rule_score"
+    invalid["scoring"]["rules_enabled"] = False
 
     with pytest.raises(ValueError):
         normalize_config(invalid, schema)
@@ -169,6 +202,41 @@ def test_normalize_config_rejects_invalid_dataset_cterm_extension_range() -> Non
         normalize_config(invalid, schema)
 
 
+def test_normalize_config_rejects_recurrence_blast_without_email() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["orf_harvesting"]["recurrence_blast"] = {
+        "enabled": True,
+        "tool": "LabRotation2026",
+        "email": "",
+    }
+
+    with pytest.raises(ValueError, match="recurrence_blast.email"):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_accepts_recurrence_blast_with_email() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg["orf_harvesting"]["recurrence_blast"] = {
+        "enabled": True,
+        "tool": "LabRotation2026",
+        "email": "lab@example.org",
+    }
+
+    normalized = normalize_config(cfg, schema)
+    assert normalized["orf_harvesting"]["recurrence_blast"]["enabled"] is True
+
+
+def test_normalize_config_rejects_empty_dataset_source_input_dir() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["dataset"]["source_input_dir"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
 def test_normalize_config_rejects_evaluation_holdout_without_orf_harvesting() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     invalid = _load_yaml(Path("tests/config.smoke.yaml"))
@@ -192,16 +260,16 @@ def test_normalize_config_rejects_evaluation_holdout_without_validated_faa() -> 
         normalize_config(invalid, schema)
 
 
-def test_normalize_config_accepts_oracle_window_with_validated_truth_source() -> None:
+def test_normalize_config_accepts_genome_wide_with_validated_truth_source() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     cfg = _load_yaml(Path("tests/config.smoke.yaml"))
     cfg.setdefault("evaluation_holdout", {})
     cfg["evaluation_holdout"]["enabled"] = True
     cfg["evaluation_holdout"]["truth_source"] = "validated_faa"
-    cfg["evaluation_holdout"]["search_scope"] = "oracle_window"
+    cfg["evaluation_holdout"]["search_scope"] = "genome_wide"
 
     normalized = normalize_config(cfg, schema)
-    assert normalized["evaluation_holdout"]["search_scope"] == "oracle_window"
+    assert normalized["evaluation_holdout"]["search_scope"] == "genome_wide"
 
 
 def test_normalize_config_rejects_dataset_truth_source_without_dataset_enabled() -> None:
@@ -216,16 +284,28 @@ def test_normalize_config_rejects_dataset_truth_source_without_dataset_enabled()
         normalize_config(invalid, schema)
 
 
-def test_normalize_config_accepts_dataset_truth_source_with_oracle_scope() -> None:
+def test_normalize_config_accepts_dataset_truth_source_with_genome_wide_scope() -> None:
     schema = _load_yaml(Path("workflow/config.schema.yaml"))
     cfg = _load_yaml(Path("tests/config.smoke.yaml"))
     cfg.setdefault("evaluation_holdout", {})
     cfg["evaluation_holdout"]["enabled"] = True
     cfg["evaluation_holdout"]["truth_source"] = "dataset"
-    cfg["evaluation_holdout"]["search_scope"] = "oracle_window"
+    cfg["evaluation_holdout"]["search_scope"] = "genome_wide"
 
     normalized = normalize_config(cfg, schema)
-    assert normalized["evaluation_holdout"]["search_scope"] == "oracle_window"
+    assert normalized["evaluation_holdout"]["search_scope"] == "genome_wide"
+
+
+def test_normalize_config_rejects_holdout_non_genome_wide_scope() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("evaluation_holdout", {})
+    invalid["evaluation_holdout"]["enabled"] = True
+    invalid["evaluation_holdout"]["truth_source"] = "dataset"
+    invalid["evaluation_holdout"]["search_scope"] = "oracle_window"
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
 
 
 def test_normalize_config_rejects_weighted_conservation_without_codon_usage_enabled() -> None:
@@ -265,6 +345,42 @@ def test_normalize_config_accepts_conservation_esm_source_without_ranking() -> N
 
     normalized = normalize_config(cfg, schema)
     assert normalized["conservation"]["selection_source"] == "esm_orf_scores"
+
+
+def test_normalize_config_rejects_reference_family_dataset_without_dataset_enabled() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["conservation"]["enabled"] = True
+    invalid["conservation"]["reference_family_baseline_enabled"] = True
+    invalid["conservation"]["reference_family_source"] = "dataset"
+    invalid["dataset"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_reference_family_fasta_without_path() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["conservation"]["enabled"] = True
+    invalid["conservation"]["reference_family_baseline_enabled"] = True
+    invalid["conservation"]["reference_family_source"] = "validated_faa"
+    invalid["conservation"]["reference_family_faa"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_reference_family_null_baseline_without_dataset_source() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid["conservation"]["enabled"] = True
+    invalid["conservation"]["reference_family_null_baseline_enabled"] = True
+    invalid["conservation"]["reference_family_source"] = "validated_faa"
+    invalid["conservation"]["reference_family_faa"] = "tests/fixtures/validated_precursors.faa"
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
 
 
 def test_normalize_config_rejects_codon_usage_six_frame_without_orf_harvesting() -> None:
@@ -315,6 +431,120 @@ def test_normalize_config_rejects_genotyping_effects_without_genome_ingest() -> 
 
     with pytest.raises(ValueError):
         normalize_config(invalid, schema)
+
+
+def test_normalize_config_accepts_genotyping_effects_with_conservation_family_baseline() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg["conservation"]["enabled"] = True
+    cfg["conservation"]["shuffle_mode"] = "weighted_synonymous_replacement"
+    cfg["conservation"]["reference_family_baseline_enabled"] = True
+    cfg["conservation"]["reference_family_source"] = "dataset"
+    cfg.setdefault("codon_usage", {})
+    cfg["codon_usage"]["enabled"] = True
+    cfg.setdefault("genotyping", {})
+    cfg["genotyping"]["enabled"] = True
+    cfg["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    cfg["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    cfg.setdefault("genotyping", {}).setdefault("effects", {})
+    cfg["genotyping"]["effects"]["enabled"] = True
+
+    normalized = normalize_config(cfg, schema)
+    assert normalized["genotyping"]["effects"]["enabled"] is True
+    assert normalized["conservation"]["reference_family_baseline_enabled"] is True
+
+
+def test_normalize_config_rejects_genotyping_effects_without_cds_annotation() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("genotyping", {})
+    invalid["genotyping"]["enabled"] = True
+    invalid["genotyping"]["samples_tsv"] = "tests/fixtures/genotyping/samples.tsv"
+    invalid["genotyping"]["reference_fna"] = "tests/fixtures/genotyping/reference.fna"
+    invalid.setdefault("genotyping", {}).setdefault("effects", {})
+    invalid["genotyping"]["effects"]["enabled"] = True
+    invalid.setdefault("cds_annotation", {})
+    invalid["cds_annotation"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_cds_call_only_without_pyrodigal() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("cds_annotation", {})
+    invalid["cds_annotation"]["enabled"] = True
+    invalid["cds_annotation"]["mode"] = "call_only"
+    invalid.setdefault("cds_annotation", {}).setdefault("reference", {}).setdefault("pyrodigal", {})
+    invalid["cds_annotation"]["reference"]["pyrodigal"]["enabled"] = False
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_rejects_enabled_pgap_import_without_source_path() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("cds_annotation", {})
+    invalid["cds_annotation"]["enabled"] = True
+    invalid.setdefault("cds_annotation", {}).setdefault("reference", {}).setdefault("pgap_import", {})
+    invalid["cds_annotation"]["reference"]["pgap_import"]["enabled"] = True
+    invalid["cds_annotation"]["reference"]["pgap_import"]["gbk"] = ""
+    invalid["cds_annotation"]["reference"]["pgap_import"]["gff3"] = ""
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_accepts_cds_call_only_with_pyrodigal() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg.setdefault("cds_annotation", {})
+    cfg["cds_annotation"]["enabled"] = True
+    cfg["cds_annotation"]["mode"] = "call_only"
+    cfg.setdefault("cds_annotation", {}).setdefault("reference", {}).setdefault("pyrodigal", {})
+    cfg["cds_annotation"]["reference"]["pyrodigal"]["enabled"] = True
+
+    normalized = normalize_config(cfg, schema)
+    assert normalized["cds_annotation"]["mode"] == "call_only"
+    assert normalized["cds_annotation"]["reference"]["pyrodigal"]["enabled"] is True
+
+
+def test_normalize_config_rejects_invalid_cds_protein_library_engine() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    invalid = _load_yaml(Path("tests/config.smoke.yaml"))
+    invalid.setdefault("cds_annotation", {}).setdefault("libraries", {})["proteins"] = [
+        {
+            "id": "lib1",
+            "path": "tests/fixtures/validated_precursors.faa",
+            "engine": "blastp",
+            "min_identity": 0.9,
+            "min_query_cov": 0.8,
+            "use_for": ["rescue"],
+        }
+    ]
+
+    with pytest.raises(ValueError):
+        normalize_config(invalid, schema)
+
+
+def test_normalize_config_accepts_cds_mmseqs_library_engine() -> None:
+    schema = _load_yaml(Path("workflow/config.schema.yaml"))
+    cfg = _load_yaml(Path("tests/config.smoke.yaml"))
+    cfg.setdefault("cds_annotation", {}).setdefault("libraries", {})["proteins"] = [
+        {
+            "id": "lib1",
+            "path": "tests/fixtures/validated_precursors.faa",
+            "engine": "mmseqs2",
+            "min_identity": 0.9,
+            "min_query_cov": 0.8,
+            "use_for": ["rescue"],
+        }
+    ]
+
+    normalized = normalize_config(cfg, schema)
+    assert normalized["cds_annotation"]["libraries"]["proteins"][0]["engine"] == "mmseqs2"
 
 
 def test_normalize_config_rejects_removed_split_haplotype_consensus_policy() -> None:

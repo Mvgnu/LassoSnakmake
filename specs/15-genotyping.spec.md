@@ -1,6 +1,7 @@
 ---
 name: "genotyping"
-description: "Authoritative read-based bacterial genotyping (QC->mapping->BAM evidence->variants->decision) with explicit outlier tracking and consensus/GBK/proteome export seams"
+description: "Authoritative read-based bacterial genotyping (QC->mapping->BAM evidence->variants->decision) with explicit outlier tracking and consensus/GBK/effect export seams consuming an upstream reference CDS catalog"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/rules/genotyping.smk"
@@ -50,7 +51,7 @@ consumes:
   - "input/genotyping/samples.tsv"
   - "input/genotyping/reference.fna"
   - "genome_ingest.output/genomes/contigs.fna (for optional effects/proteome projection)"
-  - "genome_ingest.output/genomes/cds.tsv (for optional effects/proteome projection)"
+  - "cds_annotation.output/cds_annotation/reference/cds.catalog.tsv (for optional effects/proteome projection)"
 verification:
   - "snakemake -n output/genotyping/summary/genotyping_report.json"
 status: "active"
@@ -76,7 +77,8 @@ status: "active"
   - consensus map + iupac map export
   - consensus contig emission in genome_ingest contract shape
   - consensus GBK export (feature lift/projection)
-  - variant-to-proteome projection using shared translation/codon conventions.
+  - downstream effect/proteome projection using the upstream reference CDS catalog.
+- Reference CDS discovery is explicitly upstream of this domain.
 
 ## Script Responsibilities (Authoritative Split)
 
@@ -113,9 +115,13 @@ status: "active"
 ### Authoritative site decision layer
 - `filter_variants.py`:
   - authoritative decision layer:
+    - consumes candidate sites from `raw_variants.tsv`.
+    - when `pileup_by_pos.tsv.gz` is provided, recomputes SNP and simple indel support from BAM pileup counts before classification.
     - computes `call_state`, `filter_status`, region flags, conflict tags, outliers, and run summary.
     - owns conflict resolution policy (including overlap/conflict handling) before consensus.
-  - may consult BAM evidence outputs, but decisions are explicit and reproducible.
+  - baseline comparison must remain meaningful:
+    - authoritative `genotyping` uses pileup evidence for site decisions.
+    - `genotyping_baseline` keeps bcftools-derived DP/AD/AF decisions through the same output contract.
 
 ### Consensus model + exports
 - `build_consensus_map.py`:
@@ -126,6 +132,7 @@ status: "active"
       - `iupac_map.tsv.gz` (minimal per-position base call map, one char per site)
       - optional `consensus.chain`.
   - must not reclassify variant quality/call states.
+  - indel-adjusted consensus FASTA is the primary downstream sequence artifact; legacy GBK/CDS coordinate lift-over is intentionally not required for frameshifted regions. Downstream ORF harvesting should rediscover ORFs from the emitted consensus sequence.
 - `emit_consensus_contigs.py`:
   - sequence emission only:
     - consumes `consensus_map.tsv.gz` (preferred) or `variants.tsv` (legacy)
@@ -133,12 +140,12 @@ status: "active"
   - must never reclassify calls.
 - `emit_consensus_gbk.py` (optional):
   - exports a GBK for the consensus genome:
-    - consumes reference annotation contract (`genome_ingest.output/genomes/cds.tsv`)
+    - consumes reference CDS catalog (`cds_annotation.output/cds_annotation/reference/cds.catalog.tsv`)
     - consumes `consensus.chain` and/or consensus map calls
     - emits `consensus.gbk` and reports CDS made partial/frameshifted.
 - `variant_to_proteome.py` (optional):
   - downstream consequence projection from final `variants.tsv` + consensus decisions.
-  - consumes ingest CDS/contig contracts instead of reparsing GBK.
+  - consumes the upstream CDS catalog plus reference contigs instead of reparsing GBK.
   - emits `variant_effects.tsv` plus deterministic proteome FASTA (`proteome.faa`).
 
 ## Activation
@@ -162,12 +169,15 @@ status: "active"
 - JSON handoffs are contract-validated in `workflow/contracts/json_contracts.py`.
 - Haploid-aware calling with explicit mixed/uncertain states:
   - `call_state in {fixed_alt, mixed, ambiguous}`
-  - default AF semantics:
-    - `fixed_alt` when `af > fixed_af_min` (default `>0.6`)
-    - `mixed` when `mixed_af_min <= af <= mixed_af_max` (default `0.4..0.6`)
+  - authoritative AF values are pileup-derived when pileup evidence is available.
+  - default authoritative AF semantics:
+    - `fixed_alt` when `af > fixed_af_min`
+    - `mixed` when `mixed_af_min <= af <= mixed_af_max`
     - otherwise `ambiguous`
 - Indel semantics:
   - indels are first-class variants (`var_type in {ins, del, complex}`)
+  - insertion support is taken from the pileup top inserted sequence at the VCF anchor position.
+  - deletion support is taken from deletion counts across the deleted reference span.
   - indel application policy is explicit and config-driven (consensus section).
 - No silent diagnosis for unmapped contamination/insertion scenarios:
   - evidence metrics + outlier records are mandatory.
@@ -272,6 +282,9 @@ Mask controls:
 - `effect_scope in {cds, six_frame, both}`
 - `effect_kind in {synonymous, missense, stop_gained, stop_lost, start_lost, frameshift, inframe_indel, noncoding_or_no_orf_context, uncertain}`
 - `frame`, `strand`, `aa_pos`, `aa_ref`, `aa_alt`, `orf_id`, `gene_id`, `notes`
+
+Notes:
+- overlapping CDS hits must emit one effect row per affected CDS/ORF context; `variant_id` is therefore not unique in `variant_effects.tsv`
 
 `output/genotyping/proteome/proteome.tsv` required columns:
 - `sample_id`, `orf_id`, `gene_id` (nullable), `contig_id`

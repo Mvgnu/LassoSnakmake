@@ -1,9 +1,12 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
 import shutil
 import subprocess
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -51,14 +54,28 @@ def _run_call_chain(
     cmd_norm = [bcftools, "norm", "-Ou", "-f", str(reference_fna), "-m", "-any"]
     cmd_view = [bcftools, "view", "-Oz", "-o", str(out_vcf_gz)]
 
-    with subprocess.Popen(cmd_mpileup, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p1:
-        with subprocess.Popen(cmd_call, stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p2:
+    with subprocess.Popen(
+        cmd_mpileup, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    ) as p1:
+        with subprocess.Popen(
+            cmd_call, stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ) as p2:
             if p1.stdout is not None:
                 p1.stdout.close()
-            with subprocess.Popen(cmd_norm, stdin=p2.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p3:
+            with subprocess.Popen(
+                cmd_norm,
+                stdin=p2.stdout,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as p3:
                 if p2.stdout is not None:
                     p2.stdout.close()
-                with subprocess.Popen(cmd_view, stdin=p3.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p4:
+                with subprocess.Popen(
+                    cmd_view,
+                    stdin=p3.stdout,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                ) as p4:
                     if p3.stdout is not None:
                         p3.stdout.close()
                     _out4, err4 = p4.communicate()
@@ -67,13 +84,48 @@ def _run_call_chain(
         _out1, err1 = p1.communicate()
 
     if p1.returncode != 0:
-        raise RuntimeError((err1 or b"").decode("utf-8", "ignore").strip() or "bcftools mpileup failed")
+        raise RuntimeError(
+            (err1 or b"").decode("utf-8", "ignore").strip() or "bcftools mpileup failed"
+        )
     if p2.returncode != 0:
-        raise RuntimeError((err2 or b"").decode("utf-8", "ignore").strip() or "bcftools call failed")
+        raise RuntimeError(
+            (err2 or b"").decode("utf-8", "ignore").strip() or "bcftools call failed"
+        )
     if p3.returncode != 0:
-        raise RuntimeError((err3 or b"").decode("utf-8", "ignore").strip() or "bcftools norm failed")
+        raise RuntimeError(
+            (err3 or b"").decode("utf-8", "ignore").strip() or "bcftools norm failed"
+        )
     if p4.returncode != 0:
-        raise RuntimeError((err4 or b"").decode("utf-8", "ignore").strip() or "bcftools view failed")
+        raise RuntimeError(
+            (err4 or b"").decode("utf-8", "ignore").strip() or "bcftools view failed"
+        )
+
+
+def _rename_sample_in_vcf(
+    bcftools: str,
+    sample_vcf: Path,
+    sample_id: str,
+) -> None:
+    sample_map = sample_vcf.with_suffix(".samples.txt")
+    reheader_vcf = sample_vcf.with_suffix(".reheader.vcf.gz")
+    sample_map.write_text(f"{sample_id}\n", encoding="utf-8")
+    try:
+        run_checked(
+            [
+                bcftools,
+                "reheader",
+                "-s",
+                str(sample_map),
+                "-o",
+                str(reheader_vcf),
+                str(sample_vcf),
+            ]
+        )
+        reheader_vcf.replace(sample_vcf)
+        run_checked([bcftools, "index", "-f", str(sample_vcf)])
+    finally:
+        sample_map.unlink(missing_ok=True)
+        reheader_vcf.unlink(missing_ok=True)
 
 
 def call_variants_baseline(
@@ -113,6 +165,11 @@ def call_variants_baseline(
             min_baseq=min_baseq,
             min_mapq=min_mapq,
             ploidy=ploidy,
+        )
+        _rename_sample_in_vcf(
+            bcftools=bcftools,
+            sample_vcf=sample_vcf,
+            sample_id=sample_id,
         )
         run_checked([bcftools, "index", "-f", str(sample_vcf)])
         sample_vcfs.append(sample_vcf)
@@ -179,8 +236,9 @@ def call_variants_baseline(
         run_checked(
             [
                 bcftools,
-                "concat",
-                "-a",
+                "merge",
+                "-m",
+                "none",
                 "-Oz",
                 "-o",
                 str(out_raw_vcf_gz),

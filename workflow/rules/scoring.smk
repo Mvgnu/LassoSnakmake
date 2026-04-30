@@ -43,9 +43,23 @@ def _hmm_shards(wildcards):
     )
 
 
+def _rules_shards(wildcards):
+    return expand(
+        f"{OUTPUT_DIR}/scoring/shards/rules/{{genome_id}}.tsv",
+        genome_id=_scoring_genome_ids(wildcards),
+    )
+
+
 def _esm_shards(wildcards):
     return expand(
         f"{OUTPUT_DIR}/scoring/shards/esm/{{genome_id}}.tsv",
+        genome_id=_scoring_genome_ids(wildcards),
+    )
+
+
+def _blast_shards(wildcards):
+    return expand(
+        f"{OUTPUT_DIR}/scoring/shards/blast/{{genome_id}}.tsv",
         genome_id=_scoring_genome_ids(wildcards),
     )
 
@@ -76,7 +90,7 @@ rule build_hmm_profile:
 rule score_hmm_genome:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
-        orfs_tsv=f"{OUTPUT_DIR}/orfs/orfs.tsv",
+        orfs_tsv=f"{OUTPUT_DIR}/orfs/shards/{{genome_id}}.tsv",
         hmm_profile=lambda wc: HMM_BUILT_PROFILE
         if HMM_PROFILE_MODE in {"build_from_dataset", "build_from_fasta"}
         else config.get("scoring", {}).get("hmm_profile", f"{INPUT_DIR}/classifier.hmm"),
@@ -108,10 +122,44 @@ rule merge_hmm_orf_scores:
         "../scripts/scoring/merge_score_shards.py"
 
 
+rule score_rules_genome:
+    input:
+        manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
+        orfs_tsv=f"{OUTPUT_DIR}/orfs/shards/{{genome_id}}.tsv",
+        rules_json=lambda wc: config.get("scoring", {}).get("rules_json"),
+    output:
+        tsv=f"{OUTPUT_DIR}/scoring/shards/rules/{{genome_id}}.tsv",
+    params:
+        top_n_predictions=config.get("scoring", {}).get("rules_top_n_predictions", 3),
+        allow_inverted=config.get("scoring", {}).get("rules_allow_inverted", False),
+        min_leader_aa=config.get("scoring", {}).get("rules_min_leader_aa", 10),
+    log:
+        "logs/scoring/rules/{genome_id}.log",
+    conda:
+        "../envs/core.yaml",
+    script:
+        "../scripts/scoring/score_rules.py"
+
+
+rule merge_rules_orf_scores:
+    input:
+        shards=_rules_shards,
+    output:
+        tsv=f"{OUTPUT_DIR}/scoring/rules_orf_scores.tsv",
+    params:
+        table_name="rules_orf_scores",
+    log:
+        "logs/scoring/merge_rules_orf_scores.log",
+    conda:
+        "../envs/core.yaml",
+    script:
+        "../scripts/scoring/merge_score_shards.py"
+
+
 rule score_esm_genome:
     input:
         manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
-        orfs_tsv=f"{OUTPUT_DIR}/orfs/orfs.tsv",
+        orfs_tsv=f"{OUTPUT_DIR}/orfs/shards/{{genome_id}}.tsv",
         dataset_tsv=lambda wc: f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv"
         if SCORING_REFERENCE_SOURCE == "dataset"
         else [],
@@ -149,6 +197,46 @@ rule merge_esm_orf_scores:
         table_name="esm_orf_scores",
     log:
         "logs/scoring/merge_esm_orf_scores.log",
+    conda:
+        "../envs/core.yaml",
+    script:
+        "../scripts/scoring/merge_score_shards.py"
+
+
+rule score_blast_genome:
+    input:
+        manifest=f"{OUTPUT_DIR}/provenance/run_manifest.json",
+        orfs_tsv=f"{OUTPUT_DIR}/orfs/shards/{{genome_id}}.tsv",
+        dataset_tsv=lambda wc: f"{OUTPUT_DIR}/candidates/precursor_dataset.tsv"
+        if SCORING_REFERENCE_SOURCE == "dataset"
+        else [],
+        reference_faa=lambda wc: []
+        if SCORING_REFERENCE_SOURCE == "dataset"
+        else config.get("scoring", {}).get("reference_faa"),
+    output:
+        tsv=f"{OUTPUT_DIR}/scoring/shards/blast/{{genome_id}}.tsv",
+    params:
+        reference_source=SCORING_REFERENCE_SOURCE,
+        blast_top_n=config.get("scoring", {}).get("blast_top_n", 5),
+        blastp_bin=config.get("scoring", {}).get("blastp_bin", "blastp"),
+        blast_max_target_seqs=config.get("scoring", {}).get("blast_max_target_seqs", 0),
+    log:
+        "logs/scoring/blast/{genome_id}.log",
+    conda:
+        "../envs/core.yaml",
+    script:
+        "../scripts/scoring/score_blast.py"
+
+
+rule merge_blast_orf_scores:
+    input:
+        shards=_blast_shards,
+    output:
+        tsv=f"{OUTPUT_DIR}/scoring/blast_orf_scores.tsv",
+    params:
+        table_name="blast_orf_scores",
+    log:
+        "logs/scoring/merge_blast_orf_scores.log",
     conda:
         "../envs/core.yaml",
     script:

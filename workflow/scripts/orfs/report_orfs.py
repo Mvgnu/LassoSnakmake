@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import sqlite3
 import sys
 from pathlib import Path

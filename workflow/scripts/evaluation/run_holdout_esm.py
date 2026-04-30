@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import json
 import re
 import sys
@@ -18,10 +23,10 @@ from workflow.contracts.tsv import (
     validate_holdout_cases_tsv,
     validate_holdout_top_hits_tsv,
     validate_holdout_topk_tsv,
-    validate_orfs_tsv,
     validate_precursor_dataset_tsv,
 )
-from workflow.scripts.embeddings.esm_long_embedder import ESM2LongEmbedder
+from workflow.scripts.embeddings.embed_candidates import ESM2LongEmbedder
+from workflow.scripts.scoring.common import load_orf_shard
 from workflow.scripts.scoring.score_esm import _grouped_top_n_means
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -38,12 +43,15 @@ class TruthRecord:
     ref_id: str
     accession: str
     peptide_seq: str
+    holdout_group_id: str
 
 
 @dataclass(frozen=True, slots=True)
 class ScoredORFHit:
     orf_id: str
     peptide_seq: str
+    strand: str
+    frame: int
     nt_start_orf: int
     nt_end_orf: int
     score: float
@@ -82,56 +90,33 @@ def _topk_flags(rank: int | None) -> dict[str, int]:
     }
 
 
-def _cluster_scored_hits(scored_rows: list[ScoredORFHit]) -> list[ScoredORFHit]:
-    def overlap_fraction(left: ScoredORFHit, right: ScoredORFHit) -> float:
-        overlap_start = max(left.nt_start_orf, right.nt_start_orf)
-        overlap_end = min(left.nt_end_orf, right.nt_end_orf)
-        overlap_nt = max(0, overlap_end - overlap_start)
-        shorter_len = min(
-            left.nt_end_orf - left.nt_start_orf,
-            right.nt_end_orf - right.nt_start_orf,
+def _cluster_scored_hits(
+    scored_rows: list[ScoredORFHit],
+) -> list[tuple[ScoredORFHit, set[str]]]:
+    clustered: list[tuple[ScoredORFHit, set[str]]] = []
+    grouped: dict[tuple[str, int, int], list[ScoredORFHit]] = {}
+    for hit in scored_rows:
+        stop_coord = (
+            int(hit.nt_end_orf) if str(hit.strand) == "+" else int(hit.nt_start_orf)
         )
-        return float(overlap_nt / shorter_len)
-
-    ordered_rows = sorted(
-        scored_rows,
-        key=lambda item: (item.nt_start_orf, item.nt_end_orf, item.orf_id),
-    )
-    components: list[list[ScoredORFHit]] = []
-    seen: set[int] = set()
-    for idx, row in enumerate(ordered_rows):
-        if idx in seen:
-            continue
-        stack = [idx]
-        seen.add(idx)
-        component: list[ScoredORFHit] = []
-        while stack:
-            current_idx = stack.pop()
-            current = ordered_rows[current_idx]
-            component.append(current)
-            for other_idx, other in enumerate(ordered_rows):
-                if other_idx in seen:
-                    continue
-                if overlap_fraction(current, other) > 0.8:
-                    seen.add(other_idx)
-                    stack.append(other_idx)
-        components.append(component)
-
-    clustered = [
-        min(component, key=lambda item: (-item.score, item.orf_id))
-        for component in components
-    ]
-    clustered.sort(key=lambda item: (-item.score, item.orf_id))
+        grouped.setdefault((str(hit.strand), int(hit.frame), stop_coord), []).append(
+            hit
+        )
+    for component in grouped.values():
+        representative = min(component, key=lambda item: (-item.score, item.orf_id))
+        truth_peptides = {
+            item.peptide_seq for item in component if bool(item.is_holdout)
+        }
+        clustered.append((representative, truth_peptides))
+    clustered.sort(key=lambda item: (-item[0].score, item[0].orf_id))
     return clustered
 
 
 def _load_truth_records(
-    *,
     truth_source: str,
     validated_faa: Path | None,
     dataset_tsv: Path | None,
-) -> tuple[list[TruthRecord], dict[str, set[str]]]:
-    accession_to_truth: dict[str, set[str]] = {}
+) -> list[TruthRecord]:
     records: list[TruthRecord] = []
 
     if truth_source == "dataset":
@@ -143,18 +128,15 @@ def _load_truth_records(
         validate_precursor_dataset_tsv(dataset)
         ordered = dataset.sort_values(["candidate_id"], kind="mergesort")
         for row in ordered.itertuples(index=False):
-            accession = str(row.anchor_id)
-            peptide = str(row.peptide_seq)
-            candidate_id = str(row.candidate_id)
-            accession_to_truth.setdefault(accession, set()).add(peptide)
             records.append(
                 TruthRecord(
-                    ref_id=f"candidate={candidate_id}|locus={accession}",
-                    accession=accession,
-                    peptide_seq=peptide,
+                    ref_id=f"candidate={str(row.candidate_id)}",
+                    accession=str(row.anchor_id),
+                    peptide_seq=str(row.peptide_seq),
+                    holdout_group_id=str(row.anchor_id),
                 )
             )
-        return records, accession_to_truth
+        return records
 
     if validated_faa is None:
         raise ValueError(
@@ -168,15 +150,14 @@ def _load_truth_records(
         if not accession:
             invalid_headers.append(str(record.description))
             continue
-        peptide = str(record.seq)
-        accession_to_truth.setdefault(accession, set()).add(peptide)
         seq_idx = accession_counts.get(accession, 0) + 1
         accession_counts[accession] = seq_idx
         records.append(
             TruthRecord(
-                ref_id=f"record={str(record.id)}|locus={accession}|seq={seq_idx}",
+                ref_id=f"validated={accession}|seq={seq_idx}",
                 accession=accession,
-                peptide_seq=peptide,
+                peptide_seq=str(record.seq),
+                holdout_group_id=accession,
             )
         )
 
@@ -185,11 +166,10 @@ def _load_truth_records(
             "Validated FASTA contains records without parseable peptidase accession "
             f"(expected pep=... in header). Example header: {invalid_headers[0]}"
         )
-    return records, accession_to_truth
+    return records
 
 
 def _build_embedder(
-    *,
     model: str,
     layer: int,
     device: str,
@@ -216,39 +196,22 @@ def _normalize_embeddings(embeddings: torch.Tensor) -> torch.Tensor:
     return F.normalize(embeddings.to(dtype=torch.float32), dim=1)
 
 
-def _select_orf_subset(
-    *,
-    orfs: pd.DataFrame,
-    case: object,
-    search_scope: str,
-) -> pd.DataFrame:
-    if search_scope == "genome_wide":
-        subset = orfs[orfs["genome_id"].astype(str) == str(case.genome_id)]
-    else:
-        subset = orfs[
-            (orfs["contig_id"].astype(str) == str(case.contig_id))
-            & (orfs["nt_start_orf"].astype(int) < int(case.window_end))
-            & (orfs["nt_end_orf"].astype(int) > int(case.window_start))
-        ]
-    return subset.sort_values(["nt_start_orf", "nt_end_orf", "orf_id"], kind="mergesort")
-
-
 def run_holdout_esm(
-    *,
     cases_tsv: Path,
-    orfs_tsv: Path,
-    validated_faa: Path | None = None,
-    dataset_tsv: Path | None = None,
+    orf_shards_dir: Path,
     run_manifest_json: Path,
     out_topk_tsv: Path,
     out_top_hits_tsv: Path,
+    out_candidates_tsv: Path,
     out_summary_json: Path,
+    validated_faa: Path | None = None,
+    dataset_tsv: Path | None = None,
     method: str = "esm_cosine_loo",
     cluster_hits: bool = False,
     truth_source: str = "dataset",
     top_k_candidates: int = 10,
     reference_top_n: int = 5,
-    search_scope: str = "oracle_window",
+    search_scope: str = "genome_wide",
     model: str = "facebook/esm2_t6_8M_UR50D",
     layer: int = -1,
     device: str = "cpu",
@@ -261,19 +224,10 @@ def run_holdout_esm(
     if cases.empty:
         raise ValueError("Holdout ESM runner received empty holdout_cases.tsv")
 
-    orfs = pd.read_csv(orfs_tsv, sep="\t")
-    validate_orfs_tsv(orfs)
-
-    truth_source_norm = str(truth_source).strip().lower()
-    if truth_source_norm not in {"validated_faa", "dataset"}:
+    if str(search_scope).strip().lower() != "genome_wide":
         raise ValueError(
-            f"Unsupported evaluation_holdout.truth_source: {truth_source}"
-        )
-    search_scope_norm = str(search_scope).strip().lower()
-    if search_scope_norm not in {"oracle_window", "genome_wide"}:
-        raise ValueError(
-            "Unsupported evaluation_holdout.search_scope: "
-            f"{search_scope} (expected oracle_window|genome_wide)"
+            "evaluation_holdout genome-holdout mode requires "
+            "evaluation_holdout.search_scope=genome_wide"
         )
 
     top_k = int(top_k_candidates)
@@ -283,14 +237,15 @@ def run_holdout_esm(
     if top_n < 1:
         raise ValueError("evaluation_holdout.reference_top_n must be >= 1")
 
-    truth_records, accession_to_truth = _load_truth_records(
-        truth_source=truth_source_norm,
+    truth_records = _load_truth_records(
+        truth_source=str(truth_source).strip().lower(),
         validated_faa=validated_faa,
         dataset_tsv=dataset_tsv,
     )
     if not truth_records:
         raise ValueError("Holdout ESM runner requires at least one truth sequence")
 
+    truth_by_ref_id = {record.ref_id: record for record in truth_records}
     active_embedder = embedder or _build_embedder(
         model=model,
         layer=layer,
@@ -300,46 +255,54 @@ def run_holdout_esm(
     )
 
     truth_ids = [record.ref_id for record in truth_records]
-    truth_accessions = [record.accession for record in truth_records]
     truth_sequences = [record.peptide_seq for record in truth_records]
-    truth_embeddings = _normalize_embeddings(active_embedder.embed_batch(truth_sequences))
+    truth_embeddings = _normalize_embeddings(
+        active_embedder.embed_batch(truth_sequences)
+    )
 
     rows: list[dict[str, object]] = []
     top_hits_rows: list[dict[str, object]] = []
+    candidate_rows: list[dict[str, object]] = []
     candidate_counts: list[int] = []
 
-    for case in cases.itertuples(index=False):
-        case_id = str(case.case_id)
-        accession = str(case.peptidase_accession)
-        truth_set = accession_to_truth.get(accession)
-        if truth_set is None:
-            raise ValueError(
-                "Holdout case accession was not found in truth source: "
-                f"{accession} (case_id={case_id})"
-            )
+    grouped_cases = cases.groupby(["case_id", "genome_id"], sort=False)
+    for (case_id, genome_id), case_subset in grouped_cases:
+        truth_ref_ids = case_subset["truth_ref_id"].astype(str).tolist()
+        heldout_records = [
+            truth_by_ref_id[truth_ref_id] for truth_ref_id in truth_ref_ids
+        ]
+        heldout_peptides = {record.peptide_seq for record in heldout_records}
+        heldout_group_ids = {record.holdout_group_id for record in heldout_records}
 
         training_indices = [
-            idx for idx, ref_accession in enumerate(truth_accessions) if ref_accession != accession
+            idx
+            for idx, record in enumerate(truth_records)
+            if record.holdout_group_id not in heldout_group_ids
         ]
         if not training_indices:
             raise ValueError(
-                "Holdout ESM runner requires at least one non-held-out reference "
-                f"sequence for accession {accession}"
+                "Holdout ESM runner requires at least one non-held-out reference sequence "
+                f"for genome_id={genome_id}"
             )
 
-        subset = _select_orf_subset(orfs=orfs, case=case, search_scope=search_scope_norm)
+        shard_tsv = orf_shards_dir / f"{genome_id}.tsv"
+        subset = load_orf_shard(
+            orfs_tsv=shard_tsv,
+            genome_id=str(genome_id),
+        ).sort_values(["nt_start_orf", "nt_end_orf", "orf_id"], kind="mergesort")
         if subset.empty:
             raise ValueError(
-                "Holdout retrieval produced zero candidate ORFs for case "
-                f"{case_id} (contig_id={str(case.contig_id)}, "
-                f"window=[{int(case.window_start)}, {int(case.window_end)}), "
-                f"search_scope={search_scope_norm})"
+                f"Holdout retrieval produced zero candidate ORFs for genome_id={genome_id}"
             )
 
-        subset_peptides = [str(peptide) for peptide in subset["peptide_seq"].astype(str).tolist()]
-        subset_embeddings = _normalize_embeddings(active_embedder.embed_batch(subset_peptides))
+        subset_peptides = subset["peptide_seq"].astype(str).tolist()
+        subset_embeddings = _normalize_embeddings(
+            active_embedder.embed_batch(subset_peptides)
+        )
         reference_embeddings = truth_embeddings[training_indices]
-        similarity = torch.matmul(subset_embeddings, reference_embeddings.T).cpu().numpy()
+        similarity = (
+            torch.matmul(subset_embeddings, reference_embeddings.T).cpu().numpy()
+        )
         reference_ids = [truth_ids[idx] for idx in training_indices]
         best_scores = similarity.max(axis=1)
         top_n_scores = _grouped_top_n_means(similarity, reference_ids, top_n)
@@ -348,11 +311,13 @@ def run_holdout_esm(
             ScoredORFHit(
                 orf_id=str(row.orf_id),
                 peptide_seq=str(row.peptide_seq),
+                strand=str(row.strand),
+                frame=int(row.frame),
                 nt_start_orf=int(row.nt_start_orf),
                 nt_end_orf=int(row.nt_end_orf),
                 score=float(best_score),
                 top_n_mean_similarity=float(top_score),
-                is_holdout=bool(str(row.peptide_seq) in truth_set),
+                is_holdout=bool(str(row.peptide_seq) in heldout_peptides),
             )
             for row, best_score, top_score in zip(
                 subset.itertuples(index=False),
@@ -362,49 +327,92 @@ def run_holdout_esm(
             )
         ]
         scored_rows.sort(key=lambda item: (-item.score, item.orf_id))
-        ranked_rows = _cluster_scored_hits(scored_rows) if bool(cluster_hits) else scored_rows
+        ranked_rows_orf_raw = [
+            (
+                hit,
+                {hit.peptide_seq} if bool(hit.is_holdout) else set(),
+            )
+            for hit in scored_rows
+        ]
+        if bool(cluster_hits):
+            ranked_rows = _cluster_scored_hits(scored_rows)
+        else:
+            ranked_rows = ranked_rows_orf_raw
 
+        candidate_count_orf_raw = len(ranked_rows_orf_raw)
         candidate_count = len(ranked_rows)
         candidate_counts.append(candidate_count)
-        holdout_ranks = [
-            idx
-            for idx, hit in enumerate(ranked_rows, start=1)
-            if hit.is_holdout
-        ]
-        rank = min(holdout_ranks) if holdout_ranks else None
-        holdout_match_count = len(holdout_ranks)
-        top1_top2_gap = None
-        if len(ranked_rows) >= 2:
-            top1_top2_gap = float(ranked_rows[0].score - ranked_rows[1].score)
 
-        row: dict[str, object] = {
-            "case_id": case_id,
-            "method": str(method),
-            "peptidase_accession": accession,
-            "rank": rank,
-            "candidate_count": int(candidate_count),
-            "holdout_match_count": int(holdout_match_count),
-            "top1_top2_gap": top1_top2_gap,
-        }
-        row.update(_topk_flags(rank))
-        rows.append(row)
+        for heldout_row in case_subset.itertuples(index=False):
+            truth_peptide_seq = str(heldout_row.truth_peptide_seq)
+            truth_ranks_orf_raw = [
+                idx
+                for idx, (_, truth_peptides) in enumerate(ranked_rows_orf_raw, start=1)
+                if truth_peptide_seq in truth_peptides
+            ]
+            rank_orf_raw = min(truth_ranks_orf_raw) if truth_ranks_orf_raw else None
+            truth_ranks = [
+                idx
+                for idx, (_, truth_peptides) in enumerate(ranked_rows, start=1)
+                if truth_peptide_seq in truth_peptides
+            ]
+            rank = min(truth_ranks) if truth_ranks else None
+            row: dict[str, object] = {
+                "case_id": str(case_id),
+                "method": str(method),
+                "genome_id": str(genome_id),
+                "peptidase_accession": str(heldout_row.peptidase_accession),
+                "truth_ref_id": str(heldout_row.truth_ref_id),
+                "truth_peptide_seq": truth_peptide_seq,
+                "rank": rank,
+                "rank_orf_raw": rank_orf_raw,
+                "candidate_count": int(candidate_count),
+                "candidate_count_orf_raw": int(candidate_count_orf_raw),
+                "holdout_match_count": int(len(truth_ranks)),
+                "holdout_match_count_orf_raw": int(len(truth_ranks_orf_raw)),
+            }
+            row.update(_topk_flags(rank))
+            row.update(
+                {
+                    f"{key}_orf_raw": value
+                    for key, value in _topk_flags(rank_orf_raw).items()
+                }
+            )
+            rows.append(row)
 
-        for hit_rank, hit in enumerate(ranked_rows[:top_k], start=1):
+        for hit_rank, (hit, truth_peptides) in enumerate(ranked_rows[:top_k], start=1):
             top_hits_rows.append(
                 {
-                    "case_id": case_id,
+                    "case_id": str(case_id),
                     "method": str(method),
-                    "peptidase_accession": accession,
+                    "genome_id": str(genome_id),
                     "hit_rank": int(hit_rank),
                     "candidate_orf_id": hit.orf_id,
                     "candidate_peptide_seq": hit.peptide_seq,
                     "candidate_score": float(hit.score),
                     "candidate_top_n_mean_similarity": float(hit.top_n_mean_similarity),
-                    "is_holdout": int(hit.is_holdout),
+                    "is_holdout": int(bool(truth_peptides)),
+                }
+            )
+        for hit_rank, (hit, truth_peptides) in enumerate(ranked_rows, start=1):
+            candidate_rows.append(
+                {
+                    "case_id": str(case_id),
+                    "method": str(method),
+                    "genome_id": str(genome_id),
+                    "hit_rank": int(hit_rank),
+                    "candidate_orf_id": hit.orf_id,
+                    "candidate_peptide_seq": hit.peptide_seq,
+                    "candidate_score": float(hit.score),
+                    "candidate_top_n_mean_similarity": float(hit.top_n_mean_similarity),
+                    "is_holdout": int(bool(truth_peptides)),
                 }
             )
 
-    topk = pd.DataFrame(rows).sort_values(["case_id", "method"], kind="mergesort")
+    topk = pd.DataFrame(rows).sort_values(
+        ["case_id", "method", "truth_ref_id"],
+        kind="mergesort",
+    )
     validate_holdout_topk_tsv(topk)
 
     top_hits = pd.DataFrame(top_hits_rows).sort_values(
@@ -413,11 +421,22 @@ def run_holdout_esm(
     )
     validate_holdout_top_hits_tsv(top_hits)
 
+    candidates = pd.DataFrame(candidate_rows).sort_values(
+        ["case_id", "method", "hit_rank", "candidate_orf_id"],
+        kind="mergesort",
+    )
+    validate_holdout_top_hits_tsv(candidates)
+
     manifest = json.loads(run_manifest_json.read_text(encoding="utf-8"))
     validate_run_manifest(manifest)
-    n_cases = int(len(topk))
+    heldout_truths_evaluated = int(len(topk))
+    cases_evaluated = int(cases[["case_id", "genome_id"]].drop_duplicates().shape[0])
     ranking_topk = {
-        key: float(topk[key].astype(int).sum() / n_cases)
+        key: float(topk[key].astype(int).sum() / heldout_truths_evaluated)
+        for key in ["top1", "top5", "top10", "top50"]
+    }
+    ranking_topk_orf_raw = {
+        key: float(topk[f"{key}_orf_raw"].astype(int).sum() / heldout_truths_evaluated)
         for key in ["top1", "top5", "top10", "top50"]
     }
     summary: dict[str, object] = {
@@ -425,26 +444,35 @@ def run_holdout_esm(
         "run_id": str(manifest["run_id"]),
         "config_hash": str(manifest["config_sha256"]),
         "cluster_hits": bool(cluster_hits),
-        "search_scope": search_scope_norm,
+        "search_scope": "genome_wide",
         "reference_top_n": int(top_n),
         "model": str(model),
         "layer": int(layer),
         "top_k_candidates": int(top_k),
-        "cases_evaluated": n_cases,
+        "cases_evaluated": cases_evaluated,
+        "heldout_truths_evaluated": heldout_truths_evaluated,
         "ranking_topk": ranking_topk,
+        "ranking_topk_orf_raw": ranking_topk_orf_raw,
         "candidate_count": {
             "mean": float(sum(candidate_counts) / len(candidate_counts)),
             "min": int(min(candidate_counts)),
             "max": int(max(candidate_counts)),
+        },
+        "candidate_count_orf_raw": {
+            "mean": float(topk["candidate_count_orf_raw"].astype(int).mean()),
+            "min": int(topk["candidate_count_orf_raw"].astype(int).min()),
+            "max": int(topk["candidate_count_orf_raw"].astype(int).max()),
         },
     }
     validate_holdout_summary(summary)
 
     out_topk_tsv.parent.mkdir(parents=True, exist_ok=True)
     out_top_hits_tsv.parent.mkdir(parents=True, exist_ok=True)
+    out_candidates_tsv.parent.mkdir(parents=True, exist_ok=True)
     out_summary_json.parent.mkdir(parents=True, exist_ok=True)
     topk.to_csv(out_topk_tsv, sep="\t", index=False)
     top_hits.to_csv(out_top_hits_tsv, sep="\t", index=False)
+    candidates.to_csv(out_candidates_tsv, sep="\t", index=False)
     out_summary_json.write_text(
         json.dumps(summary, indent=2, sort_keys=True),
         encoding="utf-8",
@@ -465,12 +493,13 @@ if _snakemake is not None:
         dataset_tsv_path = Path(_snakemake.input.dataset_tsv)
     run_holdout_esm(
         cases_tsv=Path(_snakemake.input.cases_tsv),
-        orfs_tsv=Path(_snakemake.input.orfs_tsv),
+        orf_shards_dir=Path(str(_snakemake.input.shard_tsvs[0])).parent,
         validated_faa=validated_faa_path,
         dataset_tsv=dataset_tsv_path,
         run_manifest_json=Path(_snakemake.input.manifest),
         out_topk_tsv=Path(_snakemake.output.topk_tsv),
         out_top_hits_tsv=Path(_snakemake.output.top_hits_tsv),
+        out_candidates_tsv=Path(_snakemake.output.candidates_tsv),
         out_summary_json=Path(_snakemake.output.summary_json),
         method=str(_snakemake.params.method),
         cluster_hits=bool(_snakemake.params.cluster_hits),

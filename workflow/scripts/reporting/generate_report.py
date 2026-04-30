@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import json
 import sys
 from pathlib import Path
@@ -84,6 +89,13 @@ def build_report(
                 "observed_identity",
                 "p_value",
                 "z_score",
+                "reference_family_identity_score",
+                "reference_family_identity_baseline_mean",
+                "reference_family_identity_baseline_std",
+                "reference_family_identity_z",
+                "reference_family_null_z_baseline_mean",
+                "reference_family_null_z_baseline_std",
+                "reference_family_null_z_relative",
             ]
             if column in conservation.columns
         ]

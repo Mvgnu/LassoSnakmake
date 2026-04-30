@@ -1,23 +1,28 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
-from pathlib import Path
+import logging
 import sys
+from pathlib import Path
 
+import pandas as pd
 from Bio import SeqIO
 from Bio.Seq import Seq
-import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from workflow.contracts.tsv import (
+    validate_cds_catalog_tsv,
     validate_cds_features_tsv,
     validate_genotyping_variant_effects_tsv,
     validate_genotyping_variants_tsv,
 )
-from workflow.scripts.utils.translation import DEFAULT_GENETIC_TABLE
 from workflow.scripts.genotyping.common import write_tsv
+from workflow.scripts.utils.translation import DEFAULT_GENETIC_TABLE
 
 
 def _complement_base(base: str) -> str:
@@ -46,14 +51,23 @@ def _build_contig_aliases(contig_ids: set[str]) -> dict[str, set[str]]:
 
 
 def _load_cds_features(
-    cds_tsv: Path,
+    cds_catalog_tsv: Path,
     contigs_fna: Path,
 ) -> dict[str, list[dict[str, object]]]:
-    cds = pd.read_csv(cds_tsv, sep="\t")
+    cds = pd.read_csv(cds_catalog_tsv, sep="\t")
     if cds.empty:
         return {}
-    validate_cds_features_tsv(cds)
-    contigs = {str(record.id): str(record.seq).upper() for record in SeqIO.parse(str(contigs_fna), "fasta")}
+    is_catalog = {"start0", "end0", "frame", "gene_id", "gene_symbol"}.issubset(
+        cds.columns
+    )
+    if is_catalog:
+        validate_cds_catalog_tsv(cds)
+    else:
+        validate_cds_features_tsv(cds)
+    contigs = {
+        str(record.id): str(record.seq).upper()
+        for record in SeqIO.parse(str(contigs_fna), "fasta")
+    }
     aliases = _build_contig_aliases(set(contigs.keys()))
 
     features_by_contig: dict[str, list[dict[str, object]]] = {}
@@ -64,17 +78,23 @@ def _load_cds_features(
             raise ValueError(
                 f"CDS contig_id '{full_contig_id}' is missing from contigs FASTA"
             )
-        start = int(row.nt_start_cds)
-        end = int(row.nt_end_cds)
+        start = int(row.start0) if is_catalog else int(row.nt_start_cds)
+        end = int(row.end0) if is_catalog else int(row.nt_end_cds)
         strand = str(row.strand)
-        positions = list(range(start, end)) if strand == "+" else list(range(end - 1, start - 1, -1))
+        positions = (
+            list(range(start, end))
+            if strand == "+"
+            else list(range(end - 1, start - 1, -1))
+        )
         cds_seq = contig_seq[start:end]
         if strand == "-":
             cds_seq = str(Seq(cds_seq).reverse_complement())
         gene_id = (
-            _text_or_empty(row.locus_tag)
-            or _text_or_empty(row.gene)
-            or _text_or_empty(row.protein_id)
+            _text_or_empty(getattr(row, "gene_id", None))
+            or _text_or_empty(getattr(row, "locus_tag", None))
+            or _text_or_empty(getattr(row, "gene_symbol", None))
+            or _text_or_empty(getattr(row, "gene", None))
+            or _text_or_empty(getattr(row, "protein_id", None))
         )
 
         for alias in sorted(aliases.get(full_contig_id, {full_contig_id})):
@@ -83,6 +103,7 @@ def _load_cds_features(
                     "start": start,
                     "end": end,
                     "strand": strand,
+                    "cds_id": _text_or_empty(getattr(row, "cds_id", None)),
                     "gene_id": gene_id,
                     "positions": positions,
                     "cds_seq": cds_seq,
@@ -98,18 +119,22 @@ def _load_cds_features(
 
 def build_variant_effects(
     variants_tsv: Path,
-    cds_tsv: Path | None,
+    cds_catalog_tsv: Path | None,
     contigs_fna: Path | None,
     out_effects_tsv: Path,
     effect_scope: str,
     genetic_table: int = DEFAULT_GENETIC_TABLE,
 ) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     variants = pd.read_csv(variants_tsv, sep="\t")
     if not variants.empty:
         validate_genotyping_variants_tsv(variants)
     cds_by_contig = (
-        _load_cds_features(cds_tsv=cds_tsv, contigs_fna=contigs_fna)
-        if cds_tsv and cds_tsv.exists() and contigs_fna and contigs_fna.exists()
+        _load_cds_features(cds_catalog_tsv=cds_catalog_tsv, contigs_fna=contigs_fna)
+        if cds_catalog_tsv
+        and cds_catalog_tsv.exists()
+        and contigs_fna
+        and contigs_fna.exists()
         else {}
     )
 
@@ -124,6 +149,7 @@ def build_variant_effects(
         call_state = str(row.call_state)
         af = None if pd.isna(row.af) else float(row.af)
         var_type = str(row.var_type)
+        span_end = int(pos0 + max(1, len(ref)))
 
         effect_kind = "noncoding_or_no_orf_context"
         frame = None
@@ -134,20 +160,53 @@ def build_variant_effects(
         gene_id = None
         notes: list[str] = []
 
-        hits = [f for f in cds_by_contig.get(contig_id, []) if int(f["start"]) <= pos0 < int(f["end"])]
+        hits = [
+            f
+            for f in cds_by_contig.get(contig_id, [])
+            if int(f["start"]) < span_end and pos0 < int(f["end"])
+        ]
         if not hits:
             if call_state != "fixed_alt":
                 effect_kind = "uncertain"
                 notes.append("mixed_or_ambiguous_variant")
-        else:
-            hit = hits[0]
+            rows.append(
+                {
+                    "variant_id": variant_id,
+                    "sample_id": sample_id,
+                    "contig_id": contig_id,
+                    "pos0": pos0,
+                    "ref": ref,
+                    "alt": alt,
+                    "af": af,
+                    "call_state": call_state,
+                    "effect_scope": str(effect_scope),
+                    "effect_kind": effect_kind,
+                    "frame": frame,
+                    "strand": strand,
+                    "aa_pos": aa_pos,
+                    "aa_ref": aa_ref,
+                    "aa_alt": aa_alt,
+                    "orf_id": None,
+                    "gene_id": gene_id,
+                    "notes": ";".join(notes),
+                }
+            )
+            continue
+
+        for hit_idx, hit in enumerate(hits, start=1):
+            effect_kind = "noncoding_or_no_orf_context"
+            frame = None
             strand = str(hit["strand"])
+            aa_pos = None
+            aa_ref = None
+            aa_alt = None
             gene_id = hit["gene_id"]
+            notes = []
+            if len(hits) > 1:
+                notes.append(f"overlap_hit={hit_idx}/{len(hits)}")
             positions = hit["positions"]
             cds_seq = str(hit["cds_seq"])
-            if pos0 not in positions:
-                effect_kind = "noncoding_or_no_orf_context"
-            else:
+            if pos0 in positions:
                 idx = int(positions.index(pos0))
                 frame = int(idx % 3)
                 codon_index = int(idx // 3)
@@ -158,11 +217,14 @@ def build_variant_effects(
                 if call_state != "fixed_alt":
                     effect_kind = "uncertain"
                     notes.append("mixed_or_ambiguous_variant")
-                elif var_type == "snp" and len(ref) == 1 and len(alt) == 1 and len(ref_codon) == 3:
+                elif (
+                    var_type == "snp"
+                    and len(ref) == 1
+                    and len(alt) == 1
+                    and len(ref_codon) == 3
+                ):
                     alt_base = alt if strand == "+" else _complement_base(alt)
-                    alt_codon = (
-                        ref_codon[:frame] + alt_base + ref_codon[frame + 1 :]
-                    )
+                    alt_codon = ref_codon[:frame] + alt_base + ref_codon[frame + 1 :]
                     aa_ref = _translate_codon(ref_codon, int(genetic_table))
                     aa_alt = _translate_codon(alt_codon, int(genetic_table))
                     if aa_ref == aa_alt:
@@ -184,28 +246,28 @@ def build_variant_effects(
                     effect_kind = "uncertain"
                     notes.append("unsupported_variant_form_for_precise_effect")
 
-        rows.append(
-            {
-                "variant_id": variant_id,
-                "sample_id": sample_id,
-                "contig_id": contig_id,
-                "pos0": pos0,
-                "ref": ref,
-                "alt": alt,
-                "af": af,
-                "call_state": call_state,
-                "effect_scope": str(effect_scope),
-                "effect_kind": effect_kind,
-                "frame": frame,
-                "strand": strand,
-                "aa_pos": aa_pos,
-                "aa_ref": aa_ref,
-                "aa_alt": aa_alt,
-                "orf_id": None,
-                "gene_id": gene_id,
-                "notes": ";".join(notes),
-            }
-        )
+            rows.append(
+                {
+                    "variant_id": variant_id,
+                    "sample_id": sample_id,
+                    "contig_id": contig_id,
+                    "pos0": pos0,
+                    "ref": ref,
+                    "alt": alt,
+                    "af": af,
+                    "call_state": call_state,
+                    "effect_scope": str(effect_scope),
+                    "effect_kind": effect_kind,
+                    "frame": frame,
+                    "strand": strand,
+                    "aa_pos": aa_pos,
+                    "aa_ref": aa_ref,
+                    "aa_alt": aa_alt,
+                    "orf_id": _text_or_empty(hit.get("cds_id")),
+                    "gene_id": gene_id,
+                    "notes": ";".join(notes),
+                }
+            )
 
     effects = pd.DataFrame(rows)
     if effects.empty:
@@ -232,7 +294,15 @@ def build_variant_effects(
             ]
         )
     else:
-        effects = effects.sort_values(["sample_id", "contig_id", "pos0", "variant_id"], kind="mergesort")
+        effects = effects.sort_values(
+            ["sample_id", "contig_id", "pos0", "variant_id", "gene_id", "orf_id"],
+            kind="mergesort",
+        )
+    logging.info(
+        "Emitted %d variant effect rows from %d input variants",
+        len(effects),
+        len(variants),
+    )
     validate_genotyping_variant_effects_tsv(effects)
     write_tsv(effects, out_effects_tsv)
 
@@ -243,7 +313,7 @@ if "snakemake" in globals():
 
     build_variant_effects(
         variants_tsv=Path(snakemake.input.variants_tsv),
-        cds_tsv=Path(snakemake.input.cds_tsv),
+        cds_catalog_tsv=Path(snakemake.input.cds_catalog_tsv),
         contigs_fna=Path(snakemake.input.contigs_fna),
         out_effects_tsv=Path(snakemake.output.effects_tsv),
         effect_scope=str(snakemake.params.scope),

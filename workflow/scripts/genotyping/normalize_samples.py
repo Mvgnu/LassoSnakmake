@@ -1,7 +1,10 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -11,7 +14,6 @@ if str(ROOT) not in sys.path:
 
 from workflow.contracts.tsv import validate_genotyping_samples_tsv
 from workflow.scripts.genotyping.common import write_tsv
-
 
 REQUIRED_COLUMNS = ("sample_id", "fastq_r1", "fastq_r2")
 

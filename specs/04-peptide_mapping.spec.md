@@ -1,6 +1,7 @@
 ---
 name: "peptide_mapping"
 description: "Given AA sequences, find all encoding ORFs across genomes in the start-to-stop ORF universe, emit occurrences + DNA windows"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/rules/peptide_mapping.smk"
@@ -33,6 +34,10 @@ status: "active"
 - Complete: no exact AA matches are missed for the indexed ORF set.
 - Deterministic: same inputs/config -> identical occurrences TSV (sorted).
 - Coordinate-correct: occurrences output must allow re-fetching DNA windows exactly.
+- This domain is peptide-driven and is not the home of ranked-ORF-to-CDS annotation:
+  - peptide mapping starts from an AA sequence and searches the ORF universe
+  - ranked ORF CDS-backmapping starts from an already selected ORF row and asks whether it corresponds to an annotated CDS in the same genome
+  - that concern belongs to the ranking/output-enrichment layer, not this mapping domain
 - Source is explicit and config-driven:
   - `source=dataset` consumes `precursor_dataset.tsv` contract
   - `source=query` consumes `query_id + peptide_seq` query contract

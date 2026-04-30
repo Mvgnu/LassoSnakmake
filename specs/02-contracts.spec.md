@@ -1,6 +1,7 @@
 ---
 name: "contracts"
 description: "Typed contracts for TSV/FASTA/SQLite outputs and shared ID/coordinate conventions"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/contracts/"
@@ -67,6 +68,21 @@ status: "active"
 - `conservation_frameaware_metrics.tsv` (optional)
 - `qc_report.json`
 - `run_manifest.json`
+
+## Ranking CDS-Backmap Extension
+- `retrieved_orfs.tsv` is allowed to carry ranking-side CDS annotation columns in addition to the core retrieval columns:
+  - `maps_to_cds` (bool)
+  - `mapped_cds_id` (nullable string)
+  - `mapped_protein_id` (nullable string)
+  - `mapped_cds_product` (nullable string)
+- Semantics:
+  - `maps_to_cds=true` means the ranked ORF maps to a CDS in the same genome by:
+    - same `contig_id`
+    - same `strand`
+    - same `frame`
+    - same numerical stop coordinate
+  - the mapping contract does not require ORF start equality with the CDS
+  - if multiple CDS rows satisfy the same stop-codon key, deterministic tie-break rules must be specified in the owning ranking spec/implementation
 
 ## Test Strategy
 - Golden fixtures: small TSV rows validated by the contract functions.

@@ -1,6 +1,7 @@
 ---
 name: "genotyping_baseline"
 description: "Baseline (usual-toolchain) read-based genotyping: fastp->bwa/bowtie2->bcftools->setGT->consensus (+ optional Prodigal/SnpEff) for benchmarking vs authoritative genotyping"
+author: "Magnus Ohle"
 paths:
   current: []
   target:
@@ -51,6 +52,7 @@ status: "active"
 - Purpose:
   - generate comparable artifacts for benchmarking vs authoritative `genotyping`
   - keep policy minimal and tool-default aligned where feasible.
+  - preserve a clear contrast with authoritative genotyping: baseline decisions are made from bcftools-derived VCF fields, not from the custom pileup evidence table.
 
 ## Activation
 - Enabled only when `genotyping_baseline.enabled=true`.
@@ -98,6 +100,7 @@ status: "active"
 - `prodigal_on_consensus.py`:
   - runs Prodigal on consensus FASTA
   - emits `prodigal.gbk` + `prodigal.faa`.
+  - this remains a benchmark/baseline annotation path, not the canonical CDS anchor space.
 - `snpeff_annotate.py`:
   - builds/uses snpEff database from reference GBK
   - annotates baseline VCF
@@ -125,6 +128,8 @@ Required columns:
 
 Baseline mapping:
 - `call_state` derived from AF thresholds (config-driven).
+- `dp`, `ad_ref`, `ad_alt`, and `af` are the bcftools-exported values from `raw_variants.tsv`.
+- Baseline must not consume `genotyping/evidence/pileup_by_pos.tsv.gz`; that table belongs to the authoritative branch.
 - overlap/conflict tags may be emitted, but baseline does not resolve conflicts beyond normalization.
 
 ## Optional Contracts

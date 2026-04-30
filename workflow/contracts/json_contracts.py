@@ -150,9 +150,9 @@ def validate_holdout_summary(payload: dict[str, object]) -> None:
         "cluster_hits",
         "search_scope",
         "cases_evaluated",
+        "heldout_truths_evaluated",
         "reference_top_n",
         "model",
-        "layer",
         "ranking_topk",
     }
     missing_root = sorted(required_root - set(payload.keys()))
@@ -167,20 +167,22 @@ def validate_holdout_summary(payload: dict[str, object]) -> None:
     cases_evaluated = payload["cases_evaluated"]
     if not isinstance(cases_evaluated, int) or cases_evaluated < 0:
         raise ValueError("holdout_summary.cases_evaluated must be int >= 0")
+    heldout_truths_evaluated = payload["heldout_truths_evaluated"]
+    if (
+        not isinstance(heldout_truths_evaluated, int)
+        or heldout_truths_evaluated < 0
+    ):
+        raise ValueError("holdout_summary.heldout_truths_evaluated must be int >= 0")
     reference_top_n = payload["reference_top_n"]
     if not isinstance(reference_top_n, int) or reference_top_n < 1:
         raise ValueError("holdout_summary.reference_top_n must be int >= 1")
-    layer = payload["layer"]
-    if not isinstance(layer, int):
-        raise ValueError("holdout_summary.layer must be int")
+    if "layer" in payload and not isinstance(payload["layer"], int):
+        raise ValueError("holdout_summary.layer must be int when present")
     if not isinstance(payload["cluster_hits"], bool):
         raise ValueError("holdout_summary.cluster_hits must be bool")
     search_scope = payload["search_scope"]
-    if search_scope not in {"oracle_window", "genome_wide"}:
-        raise ValueError(
-            "holdout_summary.search_scope must be one of: "
-            "oracle_window, genome_wide"
-        )
+    if search_scope != "genome_wide":
+        raise ValueError("holdout_summary.search_scope must be genome_wide")
 
     ranking_topk = payload["ranking_topk"]
     if not isinstance(ranking_topk, dict):

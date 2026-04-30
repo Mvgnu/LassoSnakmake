@@ -1,8 +1,11 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -28,7 +31,9 @@ def emit_bench_report(
     manifest = json.loads(manifest_json.read_text(encoding="utf-8"))
     validate_run_manifest(manifest)
 
-    authoritative_report = json.loads(authoritative_report_json.read_text(encoding="utf-8"))
+    authoritative_report = json.loads(
+        authoritative_report_json.read_text(encoding="utf-8")
+    )
     baseline_report = json.loads(baseline_report_json.read_text(encoding="utf-8"))
     validate_genotyping_report(authoritative_report)
     validate_genotyping_report(baseline_report)
@@ -52,7 +57,15 @@ def emit_bench_report(
             }
         )
         ranked = ranked.sort_values(
-            ["severity_rank", "sample_id", "contig_id", "pos0", "ref", "alt", "diff_tag"],
+            [
+                "severity_rank",
+                "sample_id",
+                "contig_id",
+                "pos0",
+                "ref",
+                "alt",
+                "diff_tag",
+            ],
             ascending=[False, True, True, True, True, True, True],
             kind="mergesort",
         )
@@ -87,7 +100,9 @@ def emit_bench_report(
     validate_genotyping_bench_report(report)
 
     out_report_json.parent.mkdir(parents=True, exist_ok=True)
-    out_report_json.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+    out_report_json.write_text(
+        json.dumps(report, indent=2, sort_keys=True), encoding="utf-8"
+    )
 
 
 if "snakemake" in globals():

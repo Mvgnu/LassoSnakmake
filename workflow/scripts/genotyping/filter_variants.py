@@ -1,9 +1,12 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
 import hashlib
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -11,15 +14,21 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from workflow.contracts.json_contracts import validate_genotyping_report
-from workflow.contracts.json_contracts import validate_run_manifest
+from workflow.contracts.json_contracts import (
+    validate_genotyping_report,
+    validate_run_manifest,
+)
 from workflow.contracts.tsv import (
     validate_genotyping_coverage_summary_tsv,
     validate_genotyping_mapping_qc_tsv,
     validate_genotyping_outliers_tsv,
     validate_genotyping_variants_tsv,
 )
-from workflow.scripts.genotyping.common import parse_sample_bed_intervals, write_json, write_tsv
+from workflow.scripts.genotyping.common import (
+    parse_sample_bed_intervals,
+    write_json,
+    write_tsv,
+)
 
 
 def _variant_id(sample_id: str, contig_id: str, pos0: int, ref: str, alt: str) -> str:
@@ -27,7 +36,9 @@ def _variant_id(sample_id: str, contig_id: str, pos0: int, ref: str, alt: str) -
     return hashlib.blake2b(token.encode("utf-8"), digest_size=16).hexdigest()
 
 
-def _classify_call_state(af: float | None, mixed_min: float, mixed_max: float, fixed_min: float) -> str:
+def _classify_call_state(
+    af: float | None, mixed_min: float, mixed_max: float, fixed_min: float
+) -> str:
     if af is None:
         return "ambiguous"
     # Keep split-range boundary at fixed_min inside "mixed"; fixed_alt is strictly greater.
@@ -62,6 +73,138 @@ def _append_note(existing_notes: str, note: str) -> str:
     return ";".join(values)
 
 
+def _variant_pileup_positions(row: object) -> set[int]:
+    pos0 = int(getattr(row, "pos0"))
+    ref = str(getattr(row, "ref")).upper()
+    alt = str(getattr(row, "alt")).upper()
+    if len(ref) > len(alt):
+        deleted = set(range(pos0 + 1, pos0 + len(ref)))
+        return deleted if deleted else {pos0}
+    return {pos0}
+
+
+def _load_pileup_lookup(
+    pileup_by_pos_tsv_gz: Path | None,
+    raw_variants: pd.DataFrame,
+) -> dict[tuple[str, str, int], dict[str, object]]:
+    if pileup_by_pos_tsv_gz is None or raw_variants.empty:
+        return {}
+    wanted: dict[tuple[str, str], set[int]] = {}
+    for row in raw_variants.itertuples(index=False):
+        key = (str(row.sample_id), str(row.contig_id))
+        wanted.setdefault(key, set()).update(_variant_pileup_positions(row))
+    if not wanted:
+        return {}
+
+    lookup: dict[tuple[str, str, int], dict[str, object]] = {}
+    for chunk in pd.read_csv(pileup_by_pos_tsv_gz, sep="\t", chunksize=250_000):
+        for (sample_id, contig_id), group in chunk.groupby(
+            ["sample_id", "contig_id"], sort=False
+        ):
+            wanted_positions = wanted.get((str(sample_id), str(contig_id)))
+            if not wanted_positions:
+                continue
+            subset = group[group["pos0"].astype(int).isin(wanted_positions)]
+            for pileup_row in subset.to_dict("records"):
+                lookup[
+                    (
+                        str(pileup_row["sample_id"]),
+                        str(pileup_row["contig_id"]),
+                        int(pileup_row["pos0"]),
+                    )
+                ] = {
+                    "dp": int(pileup_row["dp"]),
+                    "a": int(pileup_row["a"]),
+                    "c": int(pileup_row["c"]),
+                    "g": int(pileup_row["g"]),
+                    "t": int(pileup_row["t"]),
+                    "n": int(pileup_row["n"]),
+                    "del": int(pileup_row["del"]),
+                    "ins": int(pileup_row["ins"]),
+                    "ins_top_seq": None
+                    if pd.isna(pileup_row["ins_top_seq"])
+                    else str(pileup_row["ins_top_seq"]).upper(),
+                    "ins_top_count": None
+                    if pd.isna(pileup_row["ins_top_count"])
+                    else int(pileup_row["ins_top_count"]),
+                }
+    return lookup
+
+
+def _pileup_base_depth(pileup_row: dict[str, object]) -> int:
+    return sum(int(pileup_row[base]) for base in ["a", "c", "g", "t", "n"])
+
+
+def _apply_pileup_support(
+    sample_id: str,
+    contig_id: str,
+    pos0: int,
+    ref: str,
+    alt: str,
+    var_type: str,
+    pileup_lookup: dict[tuple[str, str, int], dict[str, object]],
+    mixed_af_min: float,
+    mixed_af_max: float,
+    fixed_af_min: float,
+) -> tuple[int | None, int | None, int | None, float | None, str | None, list[str]]:
+    if not pileup_lookup:
+        return None, None, None, None, None, []
+
+    notes = ["pileup_evidence"]
+    pileup_row = pileup_lookup.get((sample_id, contig_id, pos0))
+    if pileup_row is None:
+        return None, None, None, None, None, ["pileup_missing"]
+
+    ref_base = ref[0].lower()
+    alt_base = alt[0].lower()
+    if (
+        var_type == "snp"
+        and len(ref) == 1
+        and len(alt) == 1
+        and ref_base in {"a", "c", "g", "t", "n"}
+        and alt_base in {"a", "c", "g", "t", "n"}
+    ):
+        dp = _pileup_base_depth(pileup_row)
+        ad_ref = int(pileup_row[ref_base])
+        ad_alt = int(pileup_row[alt_base])
+        af = float(ad_alt / dp) if dp > 0 else None
+        call_state = _classify_call_state(af, mixed_af_min, mixed_af_max, fixed_af_min)
+        return dp, ad_ref, ad_alt, af, call_state, notes
+
+    if len(alt) > len(ref):
+        inserted = alt[len(ref) :].upper()
+        top_seq = pileup_row["ins_top_seq"]
+        support = (
+            int(pileup_row["ins_top_count"])
+            if top_seq == inserted and pileup_row["ins_top_count"] is not None
+            else 0
+        )
+        if support == 0:
+            notes.append("pileup_insertion_not_top")
+        dp = int(pileup_row["dp"])
+        af = float(support / dp) if dp > 0 else None
+        call_state = _classify_call_state(af, mixed_af_min, mixed_af_max, fixed_af_min)
+        return dp, max(0, dp - support), support, af, call_state, notes
+
+    if len(ref) > len(alt):
+        deleted_positions = range(pos0 + 1, pos0 + len(ref))
+        span_rows = [
+            pileup_lookup.get((sample_id, contig_id, deleted_pos))
+            for deleted_pos in deleted_positions
+        ]
+        if not span_rows or any(span_row is None for span_row in span_rows):
+            return None, None, None, None, None, ["pileup_missing"]
+        dp = min(int(span_row["dp"]) for span_row in span_rows if span_row is not None)
+        support = min(
+            int(span_row["del"]) for span_row in span_rows if span_row is not None
+        )
+        af = float(support / dp) if dp > 0 else None
+        call_state = _classify_call_state(af, mixed_af_min, mixed_af_max, fixed_af_min)
+        return dp, max(0, dp - support), support, af, call_state, notes
+
+    return None, None, None, None, None, []
+
+
 def filter_and_summarize_variants(
     manifest_json: Path,
     raw_variants_tsv: Path,
@@ -81,6 +224,7 @@ def filter_and_summarize_variants(
     high_unmapped_rate_threshold: float,
     large_gap_threshold: float,
     mixed_variant_fraction_warn: float,
+    pileup_by_pos_tsv_gz: Path | None = None,
     pileup_summary_tsv: Path | None = None,
 ) -> None:
     mapping_qc = pd.read_csv(mapping_qc_tsv, sep="\t")
@@ -91,6 +235,7 @@ def filter_and_summarize_variants(
     pileup_summary = None
     if pileup_summary_tsv is not None and Path(pileup_summary_tsv).exists():
         pileup_summary = pd.read_csv(pileup_summary_tsv, sep="\t")
+    pileup_lookup = _load_pileup_lookup(pileup_by_pos_tsv_gz, raw_variants)
     repeat_intervals = parse_sample_bed_intervals(repeat_regions_bed)
     callable_intervals = parse_sample_bed_intervals(callable_regions_bed)
 
@@ -106,15 +251,43 @@ def filter_and_summarize_variants(
         ad_ref = None if pd.isna(row.ad_ref) else int(row.ad_ref)
         ad_alt = None if pd.isna(row.ad_alt) else int(row.ad_alt)
         af = None if pd.isna(row.af) else float(row.af)
-        call_state = _classify_call_state(af, mixed_af_min, mixed_af_max, fixed_af_min)
+        var_type = str(row.var_type)
+        pileup_dp, pileup_ref, pileup_alt, pileup_af, pileup_state, pileup_notes = (
+            _apply_pileup_support(
+                sample_id=sample_id,
+                contig_id=contig_id,
+                pos0=pos0,
+                ref=ref,
+                alt=alt,
+                var_type=var_type,
+                pileup_lookup=pileup_lookup,
+                mixed_af_min=mixed_af_min,
+                mixed_af_max=mixed_af_max,
+                fixed_af_min=fixed_af_min,
+            )
+        )
+        if pileup_state is not None:
+            dp = pileup_dp
+            ad_ref = pileup_ref
+            ad_alt = pileup_alt
+            af = pileup_af
+            call_state = pileup_state
+        else:
+            call_state = _classify_call_state(
+                af, mixed_af_min, mixed_af_max, fixed_af_min
+            )
 
         span_start = pos0
         span_end = pos0 + max(1, len(ref))
         sample_key = (sample_id, contig_id)
-        in_repeat_region = _overlaps(span_start, span_end, repeat_intervals.get(sample_key, []))
-        in_low_coverage_region = not _in_callable(span_start, span_end, callable_intervals.get(sample_key, []))
+        in_repeat_region = _overlaps(
+            span_start, span_end, repeat_intervals.get(sample_key, [])
+        )
+        in_low_coverage_region = not _in_callable(
+            span_start, span_end, callable_intervals.get(sample_key, [])
+        )
 
-        notes: list[str] = []
+        notes: list[str] = list(pileup_notes)
         if call_state == "mixed":
             notes.append("mixed_allele")
         elif call_state == "ambiguous":
@@ -141,8 +314,8 @@ def filter_and_summarize_variants(
                 "contig_id": contig_id,
                 "pos0": int(pos0),
                 "ref": ref,
-                "alt": alt,
-                "var_type": str(row.var_type),
+                    "alt": alt,
+                    "var_type": var_type,
                 "qual": qual,
                 "dp": dp,
                 "ad_ref": ad_ref,
@@ -189,7 +362,9 @@ def filter_and_summarize_variants(
         conflict_indices: set[int] = set()
         if not pass_variants.empty:
             pass_variants["span_start"] = pass_variants["pos0"].astype(int)
-            pass_variants["span_end"] = pass_variants["span_start"] + pass_variants["ref"].astype(str).str.len().clip(lower=1)
+            pass_variants["span_end"] = pass_variants["span_start"] + pass_variants[
+                "ref"
+            ].astype(str).str.len().clip(lower=1)
             pass_variants["is_single_base_snp"] = (
                 pass_variants["var_type"].astype(str).eq("snp")
                 & pass_variants["ref"].astype(str).str.len().eq(1)
@@ -199,7 +374,9 @@ def filter_and_summarize_variants(
                 ["sample_id", "contig_id", "span_start", "span_end", "variant_id"],
                 kind="mergesort",
             )
-            for (_sample_id, _contig_id), group in pass_variants.groupby(["sample_id", "contig_id"], sort=True):
+            for (_sample_id, _contig_id), group in pass_variants.groupby(
+                ["sample_id", "contig_id"], sort=True
+            ):
                 prev_end = -1
                 prev_start = -1
                 prev_idx: int | None = None
@@ -217,7 +394,11 @@ def filter_and_summarize_variants(
                         and bool(row.is_single_base_snp)
                         and str(prev_ref) == str(row.ref)
                     )
-                    if prev_idx is not None and start < prev_end and not same_pos_multi_alt_snp:
+                    if (
+                        prev_idx is not None
+                        and start < prev_end
+                        and not same_pos_multi_alt_snp
+                    ):
                         conflict_indices.add(prev_idx)
                         conflict_indices.add(row_idx)
                         prev_end = max(prev_end, end)
@@ -229,7 +410,9 @@ def filter_and_summarize_variants(
                         prev_is_single_base_snp = bool(row.is_single_base_snp)
         if conflict_indices:
             for row_idx in sorted(conflict_indices):
-                notes = _append_note(str(variants.at[row_idx, "notes"]), "overlap_conflict")
+                notes = _append_note(
+                    str(variants.at[row_idx, "notes"]), "overlap_conflict"
+                )
                 variants.at[row_idx, "notes"] = notes
                 variants.at[row_idx, "filter_status"] = "filtered"
 
@@ -241,11 +424,15 @@ def filter_and_summarize_variants(
                 & pass_rows["alt"].astype(str).str.len().eq(1)
             ]
             if not single_base_snp.empty:
-                dup_mask = single_base_snp.duplicated(["sample_id", "contig_id", "pos0", "ref"], keep=False)
+                dup_mask = single_base_snp.duplicated(
+                    ["sample_id", "contig_id", "pos0", "ref"], keep=False
+                )
                 if dup_mask.any():
                     for row_idx in single_base_snp[dup_mask].index.tolist():
                         variants.at[row_idx, "call_state"] = "mixed"
-                        variants.at[row_idx, "notes"] = _append_note(str(variants.at[row_idx, "notes"]), "multi_alt_site")
+                        variants.at[row_idx, "notes"] = _append_note(
+                            str(variants.at[row_idx, "notes"]), "multi_alt_site"
+                        )
 
         variants = variants.sort_values(
             ["sample_id", "contig_id", "pos0", "variant_id"],
@@ -254,9 +441,16 @@ def filter_and_summarize_variants(
     validate_genotyping_variants_tsv(variants)
 
     outlier_rows: list[dict[str, object]] = []
-    variant_counts = variants.groupby("sample_id")["variant_id"].count().to_dict() if not variants.empty else {}
+    variant_counts = (
+        variants.groupby("sample_id")["variant_id"].count().to_dict()
+        if not variants.empty
+        else {}
+    )
     mixed_counts = (
-        variants[variants["call_state"] == "mixed"].groupby("sample_id")["variant_id"].count().to_dict()
+        variants[variants["call_state"] == "mixed"]
+        .groupby("sample_id")["variant_id"]
+        .count()
+        .to_dict()
         if not variants.empty
         else {}
     )
@@ -266,7 +460,10 @@ def filter_and_summarize_variants(
             max(0, int(end) - int(start)) for start, end in intervals
         )
     total_nt_by_sample = (
-        coverage_summary.groupby("sample_id")["contig_len_nt"].sum().astype(int).to_dict()
+        coverage_summary.groupby("sample_id")["contig_len_nt"]
+        .sum()
+        .astype(int)
+        .to_dict()
         if not coverage_summary.empty
         else {}
     )
@@ -282,7 +479,9 @@ def filter_and_summarize_variants(
                 {
                     "sample_id": sample_id,
                     "outlier_type": "low_mapping_rate",
-                    "severity": "critical" if mapping_rate < (float(low_mapping_rate_threshold) * 0.5) else "warn",
+                    "severity": "critical"
+                    if mapping_rate < (float(low_mapping_rate_threshold) * 0.5)
+                    else "warn",
                     "metric_name": "mapping_rate",
                     "metric_value": mapping_rate,
                     "threshold": float(low_mapping_rate_threshold),
@@ -382,14 +581,18 @@ def filter_and_summarize_variants(
             ]
         )
     else:
-        outliers = outliers.sort_values(["sample_id", "outlier_type", "metric_name"], kind="mergesort")
+        outliers = outliers.sort_values(
+            ["sample_id", "outlier_type", "metric_name"], kind="mergesort"
+        )
     validate_genotyping_outliers_tsv(outliers)
 
     manifest = json.loads(manifest_json.read_text(encoding="utf-8"))
     validate_run_manifest(manifest)
     run_id = str(manifest["run_id"])
     config_hash = str(manifest["config_sha256"])
-    reference_id = str(mapping_qc.iloc[0]["reference_id"]) if not mapping_qc.empty else ""
+    reference_id = (
+        str(mapping_qc.iloc[0]["reference_id"]) if not mapping_qc.empty else ""
+    )
 
     per_sample_summary: dict[str, dict[str, object]] = {}
     for sample_id in sorted(mapping_qc["sample_id"].astype(str).tolist()):
@@ -397,12 +600,20 @@ def filter_and_summarize_variants(
         sample_outliers = outliers[outliers["sample_id"].astype(str) == sample_id]
         per_sample_summary[sample_id] = {
             "mapping_rate": float(
-                mapping_qc.loc[mapping_qc["sample_id"].astype(str) == sample_id, "mapping_rate"].iloc[0]
+                mapping_qc.loc[
+                    mapping_qc["sample_id"].astype(str) == sample_id, "mapping_rate"
+                ].iloc[0]
             ),
             "variant_count": int(len(sample_variants)),
-            "variant_fixed": int((sample_variants["call_state"].astype(str) == "fixed_alt").sum()),
-            "variant_mixed": int((sample_variants["call_state"].astype(str) == "mixed").sum()),
-            "variant_ambiguous": int((sample_variants["call_state"].astype(str) == "ambiguous").sum()),
+            "variant_fixed": int(
+                (sample_variants["call_state"].astype(str) == "fixed_alt").sum()
+            ),
+            "variant_mixed": int(
+                (sample_variants["call_state"].astype(str) == "mixed").sum()
+            ),
+            "variant_ambiguous": int(
+                (sample_variants["call_state"].astype(str) == "ambiguous").sum()
+            ),
             "outlier_count": int(len(sample_outliers)),
         }
 
@@ -413,18 +624,28 @@ def filter_and_summarize_variants(
         "samples_n": int(len(mapping_qc)),
         "per_sample_summary": per_sample_summary,
         "totals": {
-            "variant_count_fixed": int((variants["call_state"].astype(str) == "fixed_alt").sum())
+            "variant_count_fixed": int(
+                (variants["call_state"].astype(str) == "fixed_alt").sum()
+            )
             if not variants.empty
             else 0,
-            "variant_count_mixed": int((variants["call_state"].astype(str) == "mixed").sum())
+            "variant_count_mixed": int(
+                (variants["call_state"].astype(str) == "mixed").sum()
+            )
             if not variants.empty
             else 0,
-            "variant_count_ambiguous": int((variants["call_state"].astype(str) == "ambiguous").sum())
+            "variant_count_ambiguous": int(
+                (variants["call_state"].astype(str) == "ambiguous").sum()
+            )
             if not variants.empty
             else 0,
         },
         "warnings": sorted(
-            set(outliers[outliers["severity"].astype(str).isin({"warn", "critical"})]["outlier_type"].astype(str))
+            set(
+                outliers[outliers["severity"].astype(str).isin({"warn", "critical"})][
+                    "outlier_type"
+                ].astype(str)
+            )
         )
         if not outliers.empty
         else [],
@@ -458,6 +679,9 @@ if "snakemake" in globals():
         raw_variants_tsv=Path(snakemake.input.raw_variants_tsv),
         mapping_qc_tsv=Path(snakemake.input.mapping_qc_tsv),
         coverage_summary_tsv=Path(snakemake.input.coverage_summary_tsv),
+        pileup_by_pos_tsv_gz=Path(snakemake.input.pileup_by_pos_tsv_gz)
+        if getattr(snakemake.input, "pileup_by_pos_tsv_gz", None)
+        else None,
         pileup_summary_tsv=Path(snakemake.input.pileup_summary_tsv)
         if getattr(snakemake.input, "pileup_summary_tsv", None)
         else None,
@@ -472,7 +696,9 @@ if "snakemake" in globals():
         mixed_af_min=float(snakemake.params.mixed_af_min),
         mixed_af_max=float(snakemake.params.mixed_af_max),
         low_mapping_rate_threshold=float(snakemake.params.low_mapping_rate_threshold),
-        high_unmapped_rate_threshold=float(snakemake.params.high_unmapped_rate_threshold),
+        high_unmapped_rate_threshold=float(
+            snakemake.params.high_unmapped_rate_threshold
+        ),
         large_gap_threshold=float(snakemake.params.large_gap_threshold),
         mixed_variant_fraction_warn=float(snakemake.params.mixed_variant_fraction_warn),
     )

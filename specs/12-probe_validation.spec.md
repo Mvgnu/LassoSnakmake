@@ -1,15 +1,16 @@
 ---
 name: "probe_validation"
 description: "Optional stochastic probe benchmark (positives vs sampled ORF decoys) integrated in Snakemake"
+author: "Magnus Ohle"
 paths:
   current:
     - "workflow/rules/probe_validation.smk"
     - "workflow/scripts/evaluation/stochastic_probe_decoys.py"
-    - "workflow/scripts/embeddings/esm_long_embedder.py"
+    - "workflow/scripts/embeddings/embed_candidates.py"
   target:
     - "workflow/rules/probe_validation.smk"
     - "workflow/scripts/evaluation/stochastic_probe_decoys.py"
-    - "workflow/scripts/embeddings/esm_long_embedder.py"
+    - "workflow/scripts/embeddings/embed_candidates.py"
 exports:
   - "output/probe/stochastic_probe_scores.tsv"
   - "output/probe/stochastic_probe_summary.json"

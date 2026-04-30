@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import sys
 from pathlib import Path
 
@@ -5,14 +10,17 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn.functional as F
-from workflow.contracts.embeddings import LongEmbeddingConfig, validate_embeddings_alignment
+from workflow.contracts.embeddings import (
+    LongEmbeddingConfig,
+    validate_embeddings_alignment,
+)
 from workflow.contracts.tsv import (
     validate_columns,
     validate_esm_orf_scores_tsv,
     validate_precursor_dataset_tsv,
 )
-from workflow.scripts.embeddings.esm_long_embedder import ESM2LongEmbedder
-from workflow.scripts.scoring.common import load_orfs_for_genome
+from workflow.scripts.embeddings.embed_candidates import ESM2LongEmbedder
+from workflow.scripts.scoring.common import load_orf_shard
 
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -62,7 +70,9 @@ def _reference_groups(
         validate_precursor_dataset_tsv(dataset)
         locus_by_candidate = {
             str(row.candidate_id): str(row.source_locus_id)
-            for row in dataset[["candidate_id", "source_locus_id"]].itertuples(index=False)
+            for row in dataset[["candidate_id", "source_locus_id"]].itertuples(
+                index=False
+            )
         }
         return [locus_by_candidate[str(reference_id)] for reference_id in reference_ids]
     if source_norm == "validated_faa":
@@ -111,8 +121,10 @@ def score_esm_orfs(
 
     header = pd.read_csv(orfs_tsv, sep="\t", nrows=0)
     validate_columns(header, "orfs")
-    orfs = load_orfs_for_genome(orfs_tsv=orfs_tsv, genome_id=genome_id)
-    reference_ids_list, reference_norm = _load_reference_embeddings(reference_pt, reference_ids)
+    orfs = load_orf_shard(orfs_tsv=orfs_tsv, genome_id=genome_id)
+    reference_ids_list, reference_norm = _load_reference_embeddings(
+        reference_pt, reference_ids
+    )
     reference_groups = _reference_groups(
         reference_ids=reference_ids_list,
         reference_source=reference_source,
@@ -130,29 +142,32 @@ def score_esm_orfs(
         )
     )
 
-    sequences = [str(seq) for seq in orfs["peptide_seq"].astype(str).tolist()]
-    orf_embeddings = embedder.embed_batch(sequences)
-    if orf_embeddings.ndim != 2:
-        raise ValueError(
-            f"ORF embedder returned non-2D tensor shape={tuple(orf_embeddings.shape)}"
-        )
-    if int(orf_embeddings.shape[1]) != int(reference_norm.shape[1]):
-        raise ValueError(
-            "ESM ORF retrieval embedding dimension mismatch: "
-            f"reference_dim={int(reference_norm.shape[1])} orf_dim={int(orf_embeddings.shape[1])}"
-        )
-    orf_norm = F.normalize(orf_embeddings, dim=1)
-
     best_scores: list[float] = []
     best_match_ids: list[str] = []
     top_means: list[float] = []
-    for start in range(0, int(orf_norm.shape[0]), int(score_batch_size)):
-        end = min(start + int(score_batch_size), int(orf_norm.shape[0]))
-        similarity = torch.matmul(orf_norm[start:end], reference_norm.T).cpu().numpy()
+    sequences = [str(seq) for seq in orfs["peptide_seq"].astype(str).tolist()]
+    for start in range(0, len(sequences), int(score_batch_size)):
+        end = min(start + int(score_batch_size), len(sequences))
+        batch_embeddings = embedder.embed_batch(sequences[start:end])
+        if batch_embeddings.ndim != 2:
+            raise ValueError(
+                f"ORF embedder returned non-2D tensor shape={tuple(batch_embeddings.shape)}"
+            )
+        if int(batch_embeddings.shape[1]) != int(reference_norm.shape[1]):
+            raise ValueError(
+                "ESM ORF retrieval embedding dimension mismatch: "
+                f"reference_dim={int(reference_norm.shape[1])} orf_dim={int(batch_embeddings.shape[1])}"
+            )
+        orf_norm = F.normalize(batch_embeddings, dim=1)
+        similarity = torch.matmul(orf_norm, reference_norm.T).cpu().numpy()
         best_idx = similarity.argmax(axis=1)
-        best_scores.extend(similarity[np.arange(similarity.shape[0]), best_idx].tolist())
+        best_scores.extend(
+            similarity[np.arange(similarity.shape[0]), best_idx].tolist()
+        )
         best_match_ids.extend(reference_ids_list[idx] for idx in best_idx.tolist())
-        top_means.extend(_grouped_top_n_means(similarity, reference_groups, int(top_n)).tolist())
+        top_means.extend(
+            _grouped_top_n_means(similarity, reference_groups, int(top_n)).tolist()
+        )
 
     out_df = orfs.copy()
     out_df["esm_similarity_score"] = np.asarray(best_scores, dtype=np.float32)
@@ -180,9 +195,15 @@ if _snakemake_obj is not None:
     else:
         dataset_path = Path(str(dataset_path_raw))
     score_esm_orfs(
-        reference_pt=Path(str(getattr(getattr(_snakemake_obj, "input"), "reference_pt"))),
-        reference_ids=Path(str(getattr(getattr(_snakemake_obj, "input"), "reference_ids"))),
-        reference_source=str(getattr(getattr(_snakemake_obj, "params"), "reference_source")),
+        reference_pt=Path(
+            str(getattr(getattr(_snakemake_obj, "input"), "reference_pt"))
+        ),
+        reference_ids=Path(
+            str(getattr(getattr(_snakemake_obj, "input"), "reference_ids"))
+        ),
+        reference_source=str(
+            getattr(getattr(_snakemake_obj, "params"), "reference_source")
+        ),
         dataset_tsv=dataset_path,
         orfs_tsv=Path(str(getattr(getattr(_snakemake_obj, "input"), "orfs_tsv"))),
         genome_id=str(getattr(getattr(_snakemake_obj, "wildcards"), "genome_id")),
@@ -191,7 +212,11 @@ if _snakemake_obj is not None:
         model=str(getattr(getattr(_snakemake_obj, "params"), "model")),
         layer=int(getattr(getattr(_snakemake_obj, "params"), "layer")),
         max_residues=int(getattr(getattr(_snakemake_obj, "params"), "max_residues")),
-        chunk_overhang=int(getattr(getattr(_snakemake_obj, "params"), "chunk_overhang")),
+        chunk_overhang=int(
+            getattr(getattr(_snakemake_obj, "params"), "chunk_overhang")
+        ),
         device=str(getattr(getattr(_snakemake_obj, "params"), "device")),
-        score_batch_size=int(getattr(getattr(_snakemake_obj, "params"), "score_batch_size")),
+        score_batch_size=int(
+            getattr(getattr(_snakemake_obj, "params"), "score_batch_size")
+        ),
     )

@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import json
 import sys
 from pathlib import Path
@@ -359,9 +364,7 @@ def qc_validate(snakemake: Any) -> None:
                 failures.append(
                     "holdout_summary.run_id does not match run_manifest.run_id"
                 )
-            if str(summary_payload["config_hash"]) != str(
-                manifest["config_sha256"]
-            ):
+            if str(summary_payload["config_hash"]) != str(manifest["config_sha256"]):
                 failures.append(
                     "holdout_summary.config_hash does not match run_manifest.config_sha256"
                 )
@@ -616,9 +619,7 @@ def qc_validate(snakemake: Any) -> None:
                 failures.append(
                     "genotyping_report.run_id does not match run_manifest.run_id"
                 )
-            if str(payload["config_hash"]) != str(
-                manifest["config_sha256"]
-            ):
+            if str(payload["config_hash"]) != str(manifest["config_sha256"]):
                 failures.append(
                     "genotyping_report.config_hash does not match run_manifest.config_sha256"
                 )

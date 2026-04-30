@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import subprocess
 import sys
 from pathlib import Path
@@ -95,10 +100,13 @@ def build_hmm_profile(
     work_dir.mkdir(parents=True, exist_ok=True)
     _write_fasta(records, raw_faa)
 
+    # make alignment with mafft_bin
     mafft_cmd = [str(mafft_bin), "--thread", "1", "--auto", str(raw_faa)]
     _run_checked(mafft_cmd, stdout_path=aligned_faa)
 
     out_hmm.parent.mkdir(parents=True, exist_ok=True)
+
+    # build hmm with hmmbuild_bin
     hmmbuild_cmd = [str(hmmbuild_bin), "--amino", str(out_hmm), str(aligned_faa)]
     _run_checked(hmmbuild_cmd)
 

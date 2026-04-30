@@ -7,11 +7,36 @@ import pandas as pd
 from Bio import SeqIO
 
 from workflow.scripts.conservation.build_codon_usage import build_codon_usage
-from workflow.scripts.genomes.ingest_genomes import ingest_genomes
+from workflow.scripts.genomes.ingest_genomes import (
+    ingest_genomes,
+    ingest_single_gbk,
+    merge_ingest_parts,
+)
 
 
 def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _ingest_part_and_status(tmp_path: Path, gbk_path: Path) -> Path:
+    parts_dir = tmp_path / "parts"
+    contigs_fna = parts_dir / f"{gbk_path.stem}.contigs.fna"
+    contigs_tsv = parts_dir / f"{gbk_path.stem}.contigs.tsv"
+    cds_tsv = parts_dir / f"{gbk_path.stem}.cds.tsv"
+    status_json = parts_dir / f"{gbk_path.stem}.ingest_status.json"
+    ingest_single_gbk(gbk_path, contigs_fna, contigs_tsv, cds_tsv, status_json)
+    status_tsv = tmp_path / "ingest_status.tsv"
+    merge_ingest_parts(
+        part_contigs_fna=[contigs_fna],
+        part_contigs_tsv=[contigs_tsv],
+        part_cds_tsv=[cds_tsv],
+        part_status_json=[status_json],
+        out_contigs_fna=tmp_path / "merged.contigs.fna",
+        out_contigs_tsv=tmp_path / "merged.contigs.tsv",
+        out_cds_tsv=tmp_path / "merged.cds.tsv",
+        out_status_tsv=status_tsv,
+    )
+    return status_tsv
 
 
 def test_genome_ingest_multi_record_namespaces_contigs_and_sorts(tmp_path: Path) -> None:
@@ -137,6 +162,7 @@ def test_cds_coordinates_are_0_based_half_open_and_downstream_slice_matches(tmp_
     out_tsv = tmp_path / "contigs.tsv"
     out_cds_tsv = tmp_path / "cds.tsv"
     codon_usage_json = tmp_path / "codon_usage.json"
+    ingest_status_tsv = _ingest_part_and_status(tmp_path, gbk_path)
 
     ingest_genomes([gbk_path], out_fna, out_tsv, out_cds_tsv)
 
@@ -157,9 +183,7 @@ def test_cds_coordinates_are_0_based_half_open_and_downstream_slice_matches(tmp_
 
     # Downstream consumer must infer codons from emitted coordinates consistently.
     build_codon_usage(
-        cds_tsv=out_cds_tsv,
-        contigs_tsv=out_tsv,
-        contigs_fna=out_fna,
+        ingest_status_tsv=ingest_status_tsv,
         out_json=codon_usage_json,
         basis="cds",
         scope="per_genome",
@@ -172,3 +196,49 @@ def test_cds_coordinates_are_0_based_half_open_and_downstream_slice_matches(tmp_
     assert float(profile["aa"]["K"]["AAA"]) == 1.0
     assert float(profile["aa"]["K"]["AAG"]) == 0.0
     assert float(profile["aa"]["T"]["ACC"]) == 1.0
+
+
+def test_merge_ingest_parts_streams_part_outputs_deterministically(tmp_path: Path) -> None:
+    gbk_a = Path("tests/fixtures/gbk/mini_cds.gbk")
+    gbk_b = Path("tests/fixtures/gbk/mini_multi.gbk")
+    parts_dir = tmp_path / "parts"
+    part_paths: list[tuple[Path, Path, Path, Path]] = []
+
+    for gbk_path in [gbk_b, gbk_a]:
+        stem = gbk_path.stem
+        contigs_fna = parts_dir / f"{stem}.contigs.fna"
+        contigs_tsv = parts_dir / f"{stem}.contigs.tsv"
+        cds_tsv = parts_dir / f"{stem}.cds.tsv"
+        status_json = parts_dir / f"{stem}.ingest_status.json"
+        ingest_single_gbk(
+            gbk_path=gbk_path,
+            contigs_fna=contigs_fna,
+            contigs_tsv=contigs_tsv,
+            cds_tsv=cds_tsv,
+            status_json=status_json,
+        )
+        part_paths.append((contigs_fna, contigs_tsv, cds_tsv, status_json))
+
+    out_fna = tmp_path / "merged.contigs.fna"
+    out_tsv = tmp_path / "merged.contigs.tsv"
+    out_cds_tsv = tmp_path / "merged.cds.tsv"
+    out_status_tsv = tmp_path / "merged.ingest_status.tsv"
+
+    merge_ingest_parts(
+        part_contigs_fna=[paths[0] for paths in part_paths],
+        part_contigs_tsv=[paths[1] for paths in part_paths],
+        part_cds_tsv=[paths[2] for paths in part_paths],
+        part_status_json=[paths[3] for paths in part_paths],
+        out_contigs_fna=out_fna,
+        out_contigs_tsv=out_tsv,
+        out_cds_tsv=out_cds_tsv,
+        out_status_tsv=out_status_tsv,
+    )
+
+    contigs_df = pd.read_csv(out_tsv, sep="\t")
+    status_df = pd.read_csv(out_status_tsv, sep="\t")
+    fasta_ids = [record.id for record in SeqIO.parse(str(out_fna), "fasta")]
+
+    assert contigs_df["contig_id"].tolist() == sorted(contigs_df["contig_id"].tolist())
+    assert status_df["genome_id"].tolist() == sorted(status_df["genome_id"].astype(str).tolist())
+    assert fasta_ids == sorted(fasta_ids)

@@ -1,6 +1,7 @@
 biopython>=1.83
 numpy>=1.26
 pandas>=2.2
+pyahocorasick>=2.1
 PyYAML>=6.0
 snakemake>=9.0
 torch>=2.2

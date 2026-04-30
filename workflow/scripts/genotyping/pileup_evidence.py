@@ -1,9 +1,12 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
 import gzip
+import sys
 from collections import Counter
 from pathlib import Path
-import sys
 
 import pandas as pd
 
@@ -17,7 +20,6 @@ from workflow.contracts.tsv import (
 )
 from workflow.scripts.genotyping.common import require_binary, run_checked, write_tsv
 
-
 BaseCounts = dict[str, int]
 
 
@@ -25,7 +27,9 @@ def _new_base_counts() -> BaseCounts:
     return {"A": 0, "C": 0, "G": 0, "T": 0, "N": 0}
 
 
-def _parse_pileup_bases(read_bases: str, ref_base: str) -> tuple[BaseCounts, int, int, str | None, int | None]:
+def _parse_pileup_bases(
+    read_bases: str, ref_base: str
+) -> tuple[BaseCounts, int, int, str | None, int | None]:
     ref_nt = str(ref_base).strip().upper()
     if ref_nt not in {"A", "C", "G", "T", "N"}:
         raise ValueError(f"Unsupported ref base in pileup: '{ref_base}'")
@@ -72,7 +76,9 @@ def _parse_pileup_bases(read_bases: str, ref_base: str) -> tuple[BaseCounts, int
                 raise ValueError("Malformed pileup indel: non-positive length")
             end = j + indel_len
             if end > n:
-                raise ValueError("Malformed pileup indel: sequence extends past read_bases")
+                raise ValueError(
+                    "Malformed pileup indel: sequence extends past read_bases"
+                )
             indel_seq = read_bases[j:end].upper()
             if sign == "+":
                 ins_count += 1
@@ -153,8 +159,8 @@ def build_pileup_evidence(
             dp = int(parts[3])
             read_bases = str(parts[4])
 
-            counts, del_count, ins_count, ins_top_seq, ins_top_count = _parse_pileup_bases(
-                read_bases, ref_base
+            counts, del_count, ins_count, ins_top_seq, ins_top_count = (
+                _parse_pileup_bases(read_bases, ref_base)
             )
 
             rows.append(

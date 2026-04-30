@@ -1,7 +1,10 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -15,7 +18,6 @@ from workflow.contracts.tsv import (
     validate_genotyping_variants_tsv,
 )
 from workflow.scripts.genotyping.common import write_tsv
-
 
 VariantKey = tuple[str, str, int, str, str]
 
@@ -70,7 +72,9 @@ def compare_variants(
                     "authoritative_filter_status": None,
                     "baseline_filter_status": str(base_row["filter_status"]),
                     "authoritative_af": None,
-                    "baseline_af": None if pd.isna(base_row["af"]) else float(base_row["af"]),
+                    "baseline_af": None
+                    if pd.isna(base_row["af"])
+                    else float(base_row["af"]),
                     "af_delta": None,
                 }
             )
@@ -89,7 +93,9 @@ def compare_variants(
                     "baseline_call_state": None,
                     "authoritative_filter_status": str(auth_row["filter_status"]),
                     "baseline_filter_status": None,
-                    "authoritative_af": None if pd.isna(auth_row["af"]) else float(auth_row["af"]),
+                    "authoritative_af": None
+                    if pd.isna(auth_row["af"])
+                    else float(auth_row["af"]),
                     "baseline_af": None,
                     "af_delta": None,
                 }
@@ -165,14 +171,10 @@ def compare_variants(
     validate_genotyping_bench_variant_diff_tsv(variant_diff)
 
     auth_pass = {
-        key
-        for key, row in auth_map.items()
-        if str(row["filter_status"]) == "pass"
+        key for key, row in auth_map.items() if str(row["filter_status"]) == "pass"
     }
     base_pass = {
-        key
-        for key, row in base_map.items()
-        if str(row["filter_status"]) == "pass"
+        key for key, row in base_map.items() if str(row["filter_status"]) == "pass"
     }
 
     overlap_pass = len(auth_pass & base_pass)
@@ -180,24 +182,41 @@ def compare_variants(
     base_pass_n = len(base_pass)
     union_pass_n = len(auth_pass | base_pass)
     jaccard_pass = float(overlap_pass / union_pass_n) if union_pass_n > 0 else 1.0
-    precision_auth_vs_base = float(overlap_pass / base_pass_n) if base_pass_n > 0 else 0.0
+    precision_auth_vs_base = (
+        float(overlap_pass / base_pass_n) if base_pass_n > 0 else 0.0
+    )
     recall_auth_vs_base = float(overlap_pass / auth_pass_n) if auth_pass_n > 0 else 0.0
-    precision_base_vs_auth = float(overlap_pass / auth_pass_n) if auth_pass_n > 0 else 0.0
+    precision_base_vs_auth = (
+        float(overlap_pass / auth_pass_n) if auth_pass_n > 0 else 0.0
+    )
     recall_base_vs_auth = float(overlap_pass / base_pass_n) if base_pass_n > 0 else 0.0
 
-    state_disagree_n = int((variant_diff["diff_tag"].astype(str) == "state_disagree").sum())
-    filter_disagree_n = int((variant_diff["diff_tag"].astype(str) == "filter_disagree").sum())
+    state_disagree_n = int(
+        (variant_diff["diff_tag"].astype(str) == "state_disagree").sum()
+    )
+    filter_disagree_n = int(
+        (variant_diff["diff_tag"].astype(str) == "filter_disagree").sum()
+    )
 
     metric_rows: list[dict[str, object]] = [
-        {"metric_name": "authoritative_variants_n", "metric_value": float(len(auth_map))},
+        {
+            "metric_name": "authoritative_variants_n",
+            "metric_value": float(len(auth_map)),
+        },
         {"metric_name": "baseline_variants_n", "metric_value": float(len(base_map))},
         {"metric_name": "authoritative_pass_n", "metric_value": float(auth_pass_n)},
         {"metric_name": "baseline_pass_n", "metric_value": float(base_pass_n)},
         {"metric_name": "overlap_pass_n", "metric_value": float(overlap_pass)},
         {"metric_name": "jaccard_pass", "metric_value": jaccard_pass},
-        {"metric_name": "precision_auth_vs_base", "metric_value": precision_auth_vs_base},
+        {
+            "metric_name": "precision_auth_vs_base",
+            "metric_value": precision_auth_vs_base,
+        },
         {"metric_name": "recall_auth_vs_base", "metric_value": recall_auth_vs_base},
-        {"metric_name": "precision_base_vs_auth", "metric_value": precision_base_vs_auth},
+        {
+            "metric_name": "precision_base_vs_auth",
+            "metric_value": precision_base_vs_auth,
+        },
         {"metric_name": "recall_base_vs_auth", "metric_value": recall_base_vs_auth},
         {"metric_name": "state_disagree_n", "metric_value": float(state_disagree_n)},
         {"metric_name": "filter_disagree_n", "metric_value": float(filter_disagree_n)},
@@ -206,8 +225,15 @@ def compare_variants(
     for var_type in ["snp", "ins", "del", "mnp", "complex"]:
         auth_count = int((authoritative["var_type"].astype(str) == var_type).sum())
         base_count = int((baseline["var_type"].astype(str) == var_type).sum())
-        metric_rows.append({"metric_name": f"authoritative_{var_type}_n", "metric_value": float(auth_count)})
-        metric_rows.append({"metric_name": f"baseline_{var_type}_n", "metric_value": float(base_count)})
+        metric_rows.append(
+            {
+                "metric_name": f"authoritative_{var_type}_n",
+                "metric_value": float(auth_count),
+            }
+        )
+        metric_rows.append(
+            {"metric_name": f"baseline_{var_type}_n", "metric_value": float(base_count)}
+        )
 
     metrics = pd.DataFrame(metric_rows).sort_values(["metric_name"], kind="mergesort")
     validate_genotyping_bench_variant_metrics_tsv(metrics)

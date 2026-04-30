@@ -1,4 +1,9 @@
 """
+License: MIT
+Author: Magnus Ohle
+"""
+
+"""
 Sequence I/O helpers backed by Biopython.
 """
 
@@ -33,7 +38,9 @@ def write_fasta_pairs(pairs: Sequence[Tuple[str, str]], path: Path) -> None:
 def write_fasta_entries(entries: Iterable[Tuple[str, str, str]], path: Path) -> None:
     """Write (id, sequence, description) entries to a FASTA file."""
     records = [
-        SeqRecord(Seq(seq), id=str(name), description=str(description) if description else "")
+        SeqRecord(
+            Seq(seq), id=str(name), description=str(description) if description else ""
+        )
         for name, seq, description in entries
     ]
     with path.open("w") as handle:

@@ -1,7 +1,10 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -10,7 +13,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from workflow.contracts.tsv import validate_genotyping_samples_tsv
-from workflow.scripts.genotyping.common import require_binary, run_checked, run_pipe, write_tsv
+from workflow.scripts.genotyping.common import (
+    require_binary,
+    run_checked,
+    run_pipe,
+    write_tsv,
+)
 
 
 def _ensure_bwa_index(reference_fna: Path, bwa_bin: str) -> None:
@@ -26,8 +34,13 @@ def _ensure_bwa_index(reference_fna: Path, bwa_bin: str) -> None:
     run_checked([bwa_bin, "index", str(reference_fna)])
 
 
-def _ensure_bowtie2_index(reference_fna: Path, bowtie2_build_bin: str, prefix: Path) -> None:
-    expected = [prefix.with_name(prefix.name + f".{idx}.bt2") for idx in [1, 2, 3, 4, "rev.1", "rev.2"]]
+def _ensure_bowtie2_index(
+    reference_fna: Path, bowtie2_build_bin: str, prefix: Path
+) -> None:
+    expected = [
+        prefix.with_name(prefix.name + f".{idx}.bt2")
+        for idx in [1, 2, 3, 4, "rev.1", "rev.2"]
+    ]
     if all(path.exists() for path in expected):
         return
     prefix.parent.mkdir(parents=True, exist_ok=True)

@@ -8,6 +8,7 @@ from Bio.Seq import Seq
 
 from workflow.contracts.codons import codon_maps_for_table
 from workflow.contracts.ids import peptide_hash
+from workflow.scripts.orfs.index_orfs import build_index
 from workflow.scripts.conservation.check_conservation import (
     _synonymous_shuffle_mode,
     run_conservation,
@@ -57,6 +58,11 @@ def _write_orfs(path: Path) -> None:
         ["contig_id", "strand", "frame", "nt_start_orf", "orf_id"],
         kind="mergesort",
     ).to_csv(path, sep="\t", index=False)
+    build_index(
+        [path],
+        path.with_suffix(".sqlite"),
+        path.with_suffix(".recurrence.tsv"),
+    )
 
 
 def _write_retrieved_orfs(path: Path) -> None:
@@ -166,6 +172,67 @@ def _write_esm_orf_scores(path: Path) -> None:
     ).to_csv(path, sep="\t", index=False)
 
 
+def _write_dataset(path: Path) -> None:
+    pd.DataFrame(
+        [
+            {
+                "candidate_id": "c1",
+                "peptide_seq": "MAE",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 0,
+                "nt_end_core": 9,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a1",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 0,
+                "nt_end_window": 9,
+                "source_locus_id": "o1",
+            },
+            {
+                "candidate_id": "c2",
+                "peptide_seq": "MKT",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 9,
+                "nt_end_core": 18,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a2",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 9,
+                "nt_end_window": 18,
+                "source_locus_id": "o2",
+            },
+            {
+                "candidate_id": "c3",
+                "peptide_seq": "MNN",
+                "genome_id": "g2",
+                "contig_id": "g2::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_core": 9,
+                "nt_end_core": 18,
+                "nterm_extension_aa": 0,
+                "cterm_extension_aa": 0,
+                "anchor_id": "a3",
+                "window_up_nt": 9,
+                "window_down_nt": 9,
+                "nt_start_window": 9,
+                "nt_end_window": 18,
+                "source_locus_id": "o4",
+            },
+        ]
+    ).sort_values(["candidate_id"], kind="mergesort").to_csv(path, sep="\t", index=False)
+
+
 def _write_codon_usage(path: Path, genome_ids: list[str]) -> None:
     _, aa_to_codons = codon_maps_for_table(11, include_stop_codons=True)
     aa_profiles = {
@@ -213,7 +280,7 @@ def test_conservation_is_deterministic_for_retrieved_orfs(tmp_path: Path) -> Non
     run_conservation(
         ranked_tsv=retrieved_path,
         esm_orf_scores_tsv=None,
-        orfs_tsv=orfs_path,
+        orf_db=orfs_path.with_suffix(".sqlite"),
         contigs_fna=contigs_fna,
         out_tsv=out1,
         shuffle_iterations=20,
@@ -224,7 +291,7 @@ def test_conservation_is_deterministic_for_retrieved_orfs(tmp_path: Path) -> Non
     run_conservation(
         ranked_tsv=retrieved_path,
         esm_orf_scores_tsv=None,
-        orfs_tsv=orfs_path,
+        orf_db=orfs_path.with_suffix(".sqlite"),
         contigs_fna=contigs_fna,
         out_tsv=out2,
         shuffle_iterations=20,
@@ -254,7 +321,7 @@ def test_conservation_can_select_from_esm_orf_scores_using_top_n_mean(tmp_path: 
     run_conservation(
         ranked_tsv=None,
         esm_orf_scores_tsv=esm_path,
-        orfs_tsv=orfs_path,
+        orf_db=orfs_path.with_suffix(".sqlite"),
         contigs_fna=contigs_fna,
         out_tsv=out_tsv,
         shuffle_iterations=10,
@@ -282,7 +349,7 @@ def test_conservation_selects_top_n_per_genome_from_retrieval_ranking(tmp_path: 
     run_conservation(
         ranked_tsv=retrieved_path,
         esm_orf_scores_tsv=None,
-        orfs_tsv=orfs_path,
+        orf_db=orfs_path.with_suffix(".sqlite"),
         contigs_fna=contigs_fna,
         out_tsv=out_tsv,
         shuffle_iterations=10,
@@ -311,7 +378,7 @@ def test_conservation_weighted_mode_uses_codon_usage_profiles(tmp_path: Path) ->
     run_conservation(
         ranked_tsv=retrieved_path,
         esm_orf_scores_tsv=None,
-        orfs_tsv=orfs_path,
+        orf_db=orfs_path.with_suffix(".sqlite"),
         contigs_fna=contigs_fna,
         out_tsv=out_tsv,
         shuffle_iterations=10,
@@ -325,6 +392,88 @@ def test_conservation_weighted_mode_uses_codon_usage_profiles(tmp_path: Path) ->
 
     out = pd.read_csv(out_tsv, sep="\t")
     assert "scope=per_genome:basis=cds" in str(out.iloc[0]["notes"])
+
+
+def test_conservation_can_emit_reference_family_baseline_from_dataset(
+    tmp_path: Path,
+) -> None:
+    retrieved_path = tmp_path / "retrieved.tsv"
+    orfs_path = tmp_path / "orfs.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    dataset_tsv = tmp_path / "dataset.tsv"
+    out_tsv = tmp_path / "cons.tsv"
+
+    _write_retrieved_orfs(retrieved_path)
+    _write_orfs(orfs_path)
+    _write_dataset(dataset_tsv)
+    _write_fasta(
+        contigs_fna,
+        [("g1::c1", "ATGGCTGAAATGAAAACC"), ("g2::c1", "ATGGCCGAGATGAATAAT")],
+    )
+
+    run_conservation(
+        ranked_tsv=retrieved_path,
+        esm_orf_scores_tsv=None,
+        orf_db=orfs_path.with_suffix(".sqlite"),
+        contigs_fna=contigs_fna,
+        out_tsv=out_tsv,
+        shuffle_iterations=10,
+        top_n=1,
+        seed=42,
+        dataset_tsv=dataset_tsv,
+        reference_family_baseline_enabled=True,
+        reference_family_source="dataset",
+        reference_family_metric="top_n_mean_identity",
+        reference_family_top_n=2,
+        selection_source="ranking",
+    )
+
+    out = pd.read_csv(out_tsv, sep="\t")
+    assert "reference_family_identity_score" in out.columns
+    assert "reference_family_identity_z" in out.columns
+    assert "reference_family_source=dataset" in str(out.iloc[0]["notes"])
+    assert "reference_family_metric=top_n_mean_identity" in str(out.iloc[0]["notes"])
+
+
+def test_conservation_can_emit_reference_family_null_baseline_from_dataset(
+    tmp_path: Path,
+) -> None:
+    retrieved_path = tmp_path / "retrieved.tsv"
+    orfs_path = tmp_path / "orfs.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    dataset_tsv = tmp_path / "dataset.tsv"
+    out_tsv = tmp_path / "cons.tsv"
+
+    _write_retrieved_orfs(retrieved_path)
+    _write_orfs(orfs_path)
+    _write_dataset(dataset_tsv)
+    _write_fasta(
+        contigs_fna,
+        [("g1::c1", "ATGGCTGAAATGAAAACC"), ("g2::c1", "ATGGCCGAGATGAATAAT")],
+    )
+
+    run_conservation(
+        ranked_tsv=retrieved_path,
+        esm_orf_scores_tsv=None,
+        orf_db=orfs_path.with_suffix(".sqlite"),
+        contigs_fna=contigs_fna,
+        out_tsv=out_tsv,
+        shuffle_iterations=10,
+        top_n=1,
+        seed=42,
+        dataset_tsv=dataset_tsv,
+        family_orf_db=orfs_path.with_suffix(".sqlite"),
+        family_contigs_fna=contigs_fna,
+        reference_family_null_baseline_enabled=True,
+        reference_family_source="dataset",
+        selection_source="ranking",
+    )
+
+    out = pd.read_csv(out_tsv, sep="\t")
+    assert "reference_family_null_z_baseline_mean" in out.columns
+    assert "reference_family_null_z_baseline_std" in out.columns
+    assert "reference_family_null_z_relative" in out.columns
+    assert "reference_family_null_baseline=dataset" in str(out.iloc[0]["notes"])
 
 
 def test_conservation_rejects_unknown_shuffle_mode(tmp_path: Path) -> None:
@@ -341,7 +490,7 @@ def test_conservation_rejects_unknown_shuffle_mode(tmp_path: Path) -> None:
         run_conservation(
             ranked_tsv=retrieved_path,
             esm_orf_scores_tsv=None,
-            orfs_tsv=orfs_path,
+            orf_db=orfs_path.with_suffix(".sqlite"),
             contigs_fna=contigs_fna,
             out_tsv=out_tsv,
             shuffle_iterations=10,

@@ -3,8 +3,10 @@
 
 # Python
 .venv/
+.venv-bakta/
 __pycache__/
 .pytest_cache/
+*.pyc
 
 # Snakemake/runtime artifacts
 .snakemake/
@@ -16,3 +18,40 @@ tests/tmp/
 # Large or generated local datasets
 GCF*
 *gbk
+dataset_genomes/
+scoped_output/
+genotyping_nc_bench_output/
+
+# Generated indexes, databases, model tensors, and alignments
+*.bam
+*.bai
+*.sam
+*.cram
+*.crai
+*.sqlite
+*.db
+*.dmnd
+*.h3f
+*.h3i
+*.h3m
+*.h3p
+*.pt
+
+# Local sequencing inputs and derived reference indexes
+input/genotyping/*.fastq
+input/genotyping/*.fastq.gz
+input/genotyping/*.fq
+input/genotyping/*.fq.gz
+input/genotyping/*.amb
+input/genotyping/*.ann
+input/genotyping/*.bwt
+input/genotyping/*.fai
+input/genotyping/*.pac
+input/genotyping/*.sa
+
+# Bulky generated subtrees
+**/shards/
+**/parts/
+**/.holdout_blast/
+**/.holdout_hmm/
+**/.mplconfig/

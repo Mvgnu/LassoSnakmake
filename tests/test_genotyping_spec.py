@@ -8,7 +8,11 @@ import pytest
 
 from workflow.scripts.genotyping.coverage_anomalies import build_anomaly_masks
 from workflow.scripts.genotyping.build_consensus_map import build_consensus_map
-from workflow.scripts.genotyping.emit_consensus_contigs import _iupac_code_for_bases, build_consensus_contigs
+from workflow.scripts.genotyping.emit_consensus_contigs import (
+    _iupac_code_for_bases,
+    build_consensus_contigs,
+    build_consensus_contigs_from_map,
+)
 from workflow.scripts.genotyping.filter_variants import filter_and_summarize_variants
 from workflow.scripts.genotyping.normalize_samples import normalize_samples
 from workflow.scripts.genotyping.variant_to_proteome import build_variant_effects
@@ -224,6 +228,167 @@ def test_filter_variants_classifies_call_states_and_report_counts(tmp_path: Path
     assert report["totals"]["variant_count_fixed"] == 1
     assert report["totals"]["variant_count_mixed"] == 1
     assert report["totals"]["variant_count_ambiguous"] == 1
+
+
+def test_filter_variants_uses_pileup_evidence_when_available(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    _write_manifest(manifest_path)
+
+    raw_variants_path = tmp_path / "raw_variants.tsv"
+    pileup_path = tmp_path / "pileup_by_pos.tsv.gz"
+    mapping_qc_path = tmp_path / "mapping_qc.tsv"
+    coverage_summary_path = tmp_path / "coverage_summary.tsv"
+    repeat_bed_path = tmp_path / "repeat_regions.bed"
+    callable_bed_path = tmp_path / "callable_regions.bed"
+    variants_out_path = tmp_path / "variants.tsv"
+    outliers_out_path = tmp_path / "outliers.tsv"
+    report_out_path = tmp_path / "genotyping_report.json"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 40,
+                    "ad_ref": 2,
+                    "ad_alt": 38,
+                    "af": 0.95,
+                    "filter_raw": "PASS",
+                },
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 5,
+                    "ref": "A",
+                    "alt": "AT",
+                    "var_type": "ins",
+                    "qual": 60.0,
+                    "dp": 40,
+                    "ad_ref": 4,
+                    "ad_alt": 36,
+                    "af": 0.9,
+                    "filter_raw": "PASS",
+                },
+            ]
+        ),
+        raw_variants_path,
+    )
+    with gzip.open(pileup_path, "wt", encoding="utf-8") as handle:
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 1,
+                    "ref_base": "A",
+                    "dp": 40,
+                    "a": 20,
+                    "c": 0,
+                    "g": 20,
+                    "t": 0,
+                    "n": 0,
+                    "del": 0,
+                    "ins": 0,
+                    "ins_top_seq": None,
+                    "ins_top_count": None,
+                },
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 5,
+                    "ref_base": "A",
+                    "dp": 40,
+                    "a": 40,
+                    "c": 0,
+                    "g": 0,
+                    "t": 0,
+                    "n": 0,
+                    "del": 0,
+                    "ins": 30,
+                    "ins_top_seq": "C",
+                    "ins_top_count": 30,
+                },
+            ]
+        ).to_csv(handle, sep="\t", index=False)
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "total_reads": 100,
+                    "mapped_reads": 95,
+                    "mapping_rate": 0.95,
+                    "properly_paired_rate": 0.9,
+                    "duplicate_rate": 0.0,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                    "toolchain": "bwa+samtools",
+                    "reference_id": "refhash",
+                }
+            ]
+        ),
+        mapping_qc_path,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "contig_len_nt": 20,
+                    "mean_depth": 20.0,
+                    "median_depth": 20.0,
+                    "breadth_1x": 1.0,
+                    "breadth_10x": 1.0,
+                }
+            ]
+        ),
+        coverage_summary_path,
+    )
+    repeat_bed_path.write_text("", encoding="utf-8")
+    callable_bed_path.write_text("s1\tctg1\t0\t20\n", encoding="utf-8")
+
+    filter_and_summarize_variants(
+        manifest_json=manifest_path,
+        raw_variants_tsv=raw_variants_path,
+        mapping_qc_tsv=mapping_qc_path,
+        coverage_summary_tsv=coverage_summary_path,
+        repeat_regions_bed=repeat_bed_path,
+        callable_regions_bed=callable_bed_path,
+        out_variants_tsv=variants_out_path,
+        out_outliers_tsv=outliers_out_path,
+        out_report_json=report_out_path,
+        min_variant_qual=20.0,
+        min_variant_depth=10,
+        fixed_af_min=0.85,
+        mixed_af_min=0.15,
+        mixed_af_max=0.85,
+        low_mapping_rate_threshold=0.8,
+        high_unmapped_rate_threshold=0.2,
+        large_gap_threshold=0.1,
+        mixed_variant_fraction_warn=0.1,
+        pileup_by_pos_tsv_gz=pileup_path,
+    )
+
+    variants = pd.read_csv(variants_out_path, sep="\t").sort_values("pos0", kind="mergesort")
+    snp = variants[variants["pos0"].astype(int) == 1].iloc[0]
+    insertion = variants[variants["pos0"].astype(int) == 5].iloc[0]
+    assert snp["call_state"] == "mixed"
+    assert snp["ad_ref"] == 20
+    assert snp["ad_alt"] == 20
+    assert float(snp["af"]) == 0.5
+    assert "pileup_evidence" in str(snp["notes"])
+    assert insertion["call_state"] == "ambiguous"
+    assert insertion["ad_alt"] == 0
+    assert "pileup_insertion_not_top" in str(insertion["notes"])
 
 
 def test_filter_variants_marks_non_pass_raw_filter_as_filtered(tmp_path: Path) -> None:
@@ -781,7 +946,7 @@ def test_normalize_samples_rejects_empty_required_values(tmp_path: Path) -> None
 
 def test_variant_to_proteome_rejects_cds_contig_missing_from_fasta(tmp_path: Path) -> None:
     variants_tsv = tmp_path / "variants.tsv"
-    cds_tsv = tmp_path / "cds.tsv"
+    cds_catalog_tsv = tmp_path / "cds.catalog.tsv"
     contigs_fna = tmp_path / "contigs.fna"
     out_effects_tsv = tmp_path / "effects.tsv"
 
@@ -815,35 +980,165 @@ def test_variant_to_proteome_rejects_cds_contig_missing_from_fasta(tmp_path: Pat
         pd.DataFrame(
             [
                 {
-                    "cds_id": "cds1",
                     "genome_id": "g1",
                     "contig_id": "missing_contig",
-                    "record_id": "ctg1",
+                    "cds_id": "cds1",
+                    "start0": 0,
+                    "end0": 3,
                     "strand": "+",
                     "frame": 0,
-                    "nt_start_cds": 0,
-                    "nt_end_cds": 3,
-                    "start_codon_triplet": "ATG",
-                    "stop_codon_triplet": "TAA",
-                    "protein_id": "p1",
-                    "locus_tag": "l1",
-                    "gene": "g1",
-                    "source_path": "x.gbk",
+                    "translation_table": 11,
+                    "start_codon": "ATG",
+                    "stop_codon": "TAA",
+                    "is_partial_5p": False,
+                    "is_partial_3p": False,
+                    "has_internal_stop": False,
+                    "cds_len_nt": 3,
+                    "cds_sha256": "a" * 64,
+                    "aa_len": 1,
+                    "aa_sha256": "b" * 64,
+                    "aa_sequence": "M",
+                    "structure_source": "imported_curated",
+                    "structure_rank": 1,
+                    "annotation_source": "imported_curated",
+                    "annotation_rank": 1,
+                    "parent_cds_id": "",
+                    "gene_id": "l1",
+                    "gene_symbol": "g1",
+                    "product": "",
+                    "family_id": "",
+                    "notes": "",
                 }
             ]
         ),
-        cds_tsv,
+        cds_catalog_tsv,
     )
     contigs_fna.write_text(">ctg1\nATGAAATTT\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="missing from contigs FASTA"):
         build_variant_effects(
             variants_tsv=variants_tsv,
-            cds_tsv=cds_tsv,
+            cds_catalog_tsv=cds_catalog_tsv,
             contigs_fna=contigs_fna,
             out_effects_tsv=out_effects_tsv,
             effect_scope="cds",
         )
+
+
+def test_variant_effects_emits_all_overlapping_cds_hits(tmp_path: Path) -> None:
+    variants_tsv = tmp_path / "variants.tsv"
+    cds_catalog_tsv = tmp_path / "cds.catalog.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_effects_tsv = tmp_path / "effects.tsv"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "variant_id": "v1",
+                    "sample_id": "s1",
+                    "contig_id": "ctg1",
+                    "pos0": 3,
+                    "ref": "A",
+                    "alt": "G",
+                    "var_type": "snp",
+                    "qual": 60.0,
+                    "dp": 20,
+                    "ad_ref": 2,
+                    "ad_alt": 18,
+                    "af": 0.9,
+                    "call_state": "fixed_alt",
+                    "filter_status": "pass",
+                    "in_repeat_region": False,
+                    "in_low_coverage_region": False,
+                    "notes": "",
+                }
+            ]
+        ),
+        variants_tsv,
+    )
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {
+                    "genome_id": "g1",
+                    "contig_id": "ctg1",
+                    "cds_id": "cds_plus",
+                    "start0": 0,
+                    "end0": 9,
+                    "strand": "+",
+                    "frame": 0,
+                    "translation_table": 11,
+                    "start_codon": "ATG",
+                    "stop_codon": "TAA",
+                    "is_partial_5p": False,
+                    "is_partial_3p": False,
+                    "has_internal_stop": False,
+                    "cds_len_nt": 9,
+                    "cds_sha256": "a" * 64,
+                    "aa_len": 3,
+                    "aa_sha256": "b" * 64,
+                    "aa_sequence": "MKI",
+                    "structure_source": "imported_curated",
+                    "structure_rank": 1,
+                    "annotation_source": "imported_curated",
+                    "annotation_rank": 1,
+                    "parent_cds_id": "",
+                    "gene_id": "gene_plus",
+                    "gene_symbol": "gp",
+                    "product": "",
+                    "family_id": "",
+                    "notes": "",
+                },
+                {
+                    "genome_id": "g1",
+                    "contig_id": "ctg1",
+                    "cds_id": "cds_minus",
+                    "start0": 1,
+                    "end0": 7,
+                    "strand": "-",
+                    "frame": 0,
+                    "translation_table": 11,
+                    "start_codon": "ATG",
+                    "stop_codon": "TAA",
+                    "is_partial_5p": False,
+                    "is_partial_3p": False,
+                    "has_internal_stop": False,
+                    "cds_len_nt": 6,
+                    "cds_sha256": "c" * 64,
+                    "aa_len": 2,
+                    "aa_sha256": "d" * 64,
+                    "aa_sequence": "MK",
+                    "structure_source": "imported_curated",
+                    "structure_rank": 1,
+                    "annotation_source": "imported_curated",
+                    "annotation_rank": 1,
+                    "parent_cds_id": "",
+                    "gene_id": "gene_minus",
+                    "gene_symbol": "gm",
+                    "product": "",
+                    "family_id": "",
+                    "notes": "",
+                },
+            ]
+        ),
+        cds_catalog_tsv,
+    )
+    contigs_fna.write_text(">ctg1\nATGAAATTT\n", encoding="utf-8")
+
+    build_variant_effects(
+        variants_tsv=variants_tsv,
+        cds_catalog_tsv=cds_catalog_tsv,
+        contigs_fna=contigs_fna,
+        out_effects_tsv=out_effects_tsv,
+        effect_scope="cds",
+    )
+
+    effects = pd.read_csv(out_effects_tsv, sep="\t")
+    assert effects["variant_id"].tolist() == ["v1", "v1"]
+    assert effects["gene_id"].tolist() == ["gene_minus", "gene_plus"]
+    assert effects["orf_id"].tolist() == ["cds_minus", "cds_plus"]
+    assert sorted(effects["notes"].tolist()) == ["overlap_hit=1/2", "overlap_hit=2/2"]
 
 
 def test_coverage_anomalies_builds_repeat_and_callable_intervals(tmp_path: Path) -> None:
@@ -1731,6 +2026,245 @@ def test_build_consensus_map_emits_iupac_for_mixed_sites(tmp_path: Path) -> None
     row = iupac[(iupac["sample_id"] == "s1") & (iupac["contig_id"] == "ctg1") & (iupac["pos0"] == 2)]
     assert row.iloc[0]["call_base"] == "Y"
     assert "identity_with_indels" in out_chain.read_text(encoding="utf-8")
+
+
+def test_build_consensus_map_streams_pileup_groups_across_chunk_boundaries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from workflow.scripts.genotyping import build_consensus_map as map_module
+
+    variants_tsv = tmp_path / "variants.tsv"
+    pileup_tsv_gz = tmp_path / "pileup.tsv.gz"
+    reference_fna = tmp_path / "reference.fna"
+    samples_tsv = tmp_path / "samples.tsv"
+    repeat_bed = tmp_path / "repeat.bed"
+    callable_bed = tmp_path / "callable.bed"
+    out_consensus_map = tmp_path / "consensus_map.tsv.gz"
+    out_iupac_map = tmp_path / "iupac_map.tsv.gz"
+    out_chain = tmp_path / "consensus.chain"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {"sample_id": "s1", "fastq_r1": "r1.fastq.gz", "fastq_r2": "r2.fastq.gz"},
+                {"sample_id": "s2", "fastq_r1": "r1.fastq.gz", "fastq_r2": "r2.fastq.gz"},
+            ]
+        ),
+        samples_tsv,
+    )
+    reference_fna.write_text(">ctg1\nAAC\n", encoding="utf-8")
+    repeat_bed.write_text("", encoding="utf-8")
+    callable_bed.write_text("s1\tctg1\t0\t3\ns2\tctg1\t0\t3\n", encoding="utf-8")
+    _write_tsv(
+        pd.DataFrame(
+            columns=[
+                "variant_id",
+                "sample_id",
+                "contig_id",
+                "pos0",
+                "ref",
+                "alt",
+                "var_type",
+                "qual",
+                "dp",
+                "ad_ref",
+                "ad_alt",
+                "af",
+                "call_state",
+                "filter_status",
+                "in_repeat_region",
+                "in_low_coverage_region",
+                "notes",
+            ]
+        ),
+        variants_tsv,
+    )
+
+    pileup_df = pd.DataFrame(
+        [
+            {
+                "sample_id": sample_id,
+                "contig_id": "ctg1",
+                "pos0": pos0,
+                "ref_base": ref_base,
+                "dp": 30,
+                "a": 10,
+                "c": 10,
+                "g": 10,
+                "t": 0,
+                "n": 0,
+                "del": 0,
+                "ins": 0,
+                "ins_top_seq": None,
+                "ins_top_count": None,
+            }
+            for sample_id in ["s1", "s2"]
+            for pos0, ref_base in enumerate("AAC")
+        ]
+    )
+    with gzip.open(pileup_tsv_gz, "wt", encoding="utf-8") as handle:
+        pileup_df.to_csv(handle, sep="\t", index=False)
+
+    monkeypatch.setattr(map_module, "PILEUP_CHUNKSIZE", 2)
+
+    build_consensus_map(
+        variants_tsv=variants_tsv,
+        pileup_by_pos_tsv_gz=pileup_tsv_gz,
+        reference_fna=reference_fna,
+        samples_tsv=samples_tsv,
+        repeat_regions_bed=repeat_bed,
+        callable_regions_bed=callable_bed,
+        out_consensus_map_tsv_gz=out_consensus_map,
+        out_iupac_map_tsv_gz=out_iupac_map,
+        out_consensus_chain=out_chain,
+        base_policy="strict",
+        indel_policy="strict",
+        fixed_af_min=0.6,
+        mask_ambiguous_with_n=True,
+        indel_mask_window_bp=5,
+    )
+
+    with gzip.open(out_consensus_map, "rt", encoding="utf-8") as handle:
+        consensus = pd.read_csv(handle, sep="\t")
+    assert len(consensus) == 6
+    assert consensus["sample_id"].tolist() == ["s1", "s1", "s1", "s2", "s2", "s2"]
+
+
+def test_build_consensus_contigs_from_map_streams_grouped_chunks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from workflow.scripts.genotyping import emit_consensus_contigs as emit_module
+
+    consensus_map_tsv_gz = tmp_path / "consensus_map.tsv.gz"
+    samples_tsv = tmp_path / "samples.tsv"
+    out_contigs_fna = tmp_path / "contigs.fna"
+    out_contigs_tsv = tmp_path / "contigs.tsv"
+
+    _write_tsv(
+        pd.DataFrame(
+            [
+                {"sample_id": "s1", "fastq_r1": "r1.fastq.gz", "fastq_r2": "r2.fastq.gz"},
+                {"sample_id": "s2", "fastq_r1": "r1.fastq.gz", "fastq_r2": "r2.fastq.gz"},
+            ]
+        ),
+        samples_tsv,
+    )
+    consensus_map = pd.DataFrame(
+        [
+            {
+                "sample_id": "s1",
+                "contig_id": "ctg1",
+                "pos0": 0,
+                "ref_base": "A",
+                "dp": 20,
+                "call_base": "A",
+                "call_base_state": "fixed",
+                "call_del": False,
+                "call_del_len": None,
+                "call_ins": False,
+                "call_ins_seq": None,
+                "call_indel_state": "none",
+                "mask_reason": None,
+                "notes": None,
+            },
+            {
+                "sample_id": "s1",
+                "contig_id": "ctg1",
+                "pos0": 1,
+                "ref_base": "C",
+                "dp": 20,
+                "call_base": "C",
+                "call_base_state": "fixed",
+                "call_del": False,
+                "call_del_len": None,
+                "call_ins": False,
+                "call_ins_seq": None,
+                "call_indel_state": "none",
+                "mask_reason": None,
+                "notes": None,
+            },
+            {
+                "sample_id": "s1",
+                "contig_id": "ctg1",
+                "pos0": 2,
+                "ref_base": "G",
+                "dp": 20,
+                "call_base": "G",
+                "call_base_state": "fixed",
+                "call_del": False,
+                "call_del_len": None,
+                "call_ins": False,
+                "call_ins_seq": None,
+                "call_indel_state": "none",
+                "mask_reason": None,
+                "notes": None,
+            },
+            {
+                "sample_id": "s2",
+                "contig_id": "ctg1",
+                "pos0": 0,
+                "ref_base": "T",
+                "dp": 20,
+                "call_base": "T",
+                "call_base_state": "fixed",
+                "call_del": False,
+                "call_del_len": None,
+                "call_ins": False,
+                "call_ins_seq": None,
+                "call_indel_state": "none",
+                "mask_reason": None,
+                "notes": None,
+            },
+            {
+                "sample_id": "s2",
+                "contig_id": "ctg1",
+                "pos0": 1,
+                "ref_base": "G",
+                "dp": 20,
+                "call_base": "G",
+                "call_base_state": "fixed",
+                "call_del": False,
+                "call_del_len": None,
+                "call_ins": False,
+                "call_ins_seq": None,
+                "call_indel_state": "none",
+                "mask_reason": None,
+                "notes": None,
+            },
+            {
+                "sample_id": "s2",
+                "contig_id": "ctg1",
+                "pos0": 2,
+                "ref_base": "A",
+                "dp": 20,
+                "call_base": "A",
+                "call_base_state": "fixed",
+                "call_del": False,
+                "call_del_len": None,
+                "call_ins": False,
+                "call_ins_seq": None,
+                "call_indel_state": "none",
+                "mask_reason": None,
+                "notes": None,
+            },
+        ]
+    )
+    with gzip.open(consensus_map_tsv_gz, "wt", encoding="utf-8") as handle:
+        consensus_map.to_csv(handle, sep="\t", index=False)
+
+    monkeypatch.setattr(emit_module, "CONSENSUS_MAP_CHUNKSIZE", 2)
+
+    build_consensus_contigs_from_map(
+        consensus_map_tsv_gz=consensus_map_tsv_gz,
+        samples_tsv=samples_tsv,
+        out_contigs_fna=out_contigs_fna,
+        out_contigs_tsv=out_contigs_tsv,
+    )
+
+    fasta_text = out_contigs_fna.read_text(encoding="utf-8")
+    assert ">s1::ctg1" in fasta_text
+    assert ">s2::ctg1" in fasta_text
+    assert "ACG" in fasta_text
+    assert "TGA" in fasta_text
 
 
 def test_genotyping_bench_compare_variants_emits_diff_and_metrics(tmp_path: Path) -> None:

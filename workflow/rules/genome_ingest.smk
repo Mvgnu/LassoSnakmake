@@ -53,12 +53,13 @@ else:
             fail_on_malformed_gbk=config.get("genome_ingest", {}).get(
                 "fail_on_malformed_gbk", False
             ),
+            region_filter=config.get("genome_ingest", {}).get("region_filter", {}),
         log:
             "logs/ingest_genomes/{genome_id}.log",
         conda:
             "../envs/core.yaml",
         script:
-            "../scripts/genomes/ingest_genome_gbk.py"
+            "../scripts/genomes/ingest_genomes.py"
 
 
     rule ingest_genomes:
@@ -90,4 +91,4 @@ else:
         conda:
             "../envs/core.yaml",
         script:
-            "../scripts/genomes/merge_ingested_genomes.py"
+            "../scripts/genomes/ingest_genomes.py"

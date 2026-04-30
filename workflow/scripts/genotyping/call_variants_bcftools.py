@@ -1,10 +1,13 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
-from pathlib import Path
+import subprocess
 import sys
+from pathlib import Path
 
 import pandas as pd
-import subprocess
 
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -50,14 +53,28 @@ def _run_call_chain(
     cmd_norm = [bcftools, "norm", "-Ou", "-f", str(reference_fna), "-m", "-any"]
     cmd_view = [bcftools, "view", "-Oz", "-o", str(out_vcf_gz)]
 
-    with subprocess.Popen(cmd_mpileup, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p1:
-        with subprocess.Popen(cmd_call, stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p2:
+    with subprocess.Popen(
+        cmd_mpileup, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    ) as p1:
+        with subprocess.Popen(
+            cmd_call, stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ) as p2:
             if p1.stdout is not None:
                 p1.stdout.close()
-            with subprocess.Popen(cmd_norm, stdin=p2.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p3:
+            with subprocess.Popen(
+                cmd_norm,
+                stdin=p2.stdout,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as p3:
                 if p2.stdout is not None:
                     p2.stdout.close()
-                with subprocess.Popen(cmd_view, stdin=p3.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p4:
+                with subprocess.Popen(
+                    cmd_view,
+                    stdin=p3.stdout,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                ) as p4:
                     if p3.stdout is not None:
                         p3.stdout.close()
                     _out4, err4 = p4.communicate()
@@ -66,13 +83,21 @@ def _run_call_chain(
         _out1, err1 = p1.communicate()
 
     if p1.returncode != 0:
-        raise RuntimeError((err1 or b"").decode("utf-8", "ignore").strip() or "bcftools mpileup failed")
+        raise RuntimeError(
+            (err1 or b"").decode("utf-8", "ignore").strip() or "bcftools mpileup failed"
+        )
     if p2.returncode != 0:
-        raise RuntimeError((err2 or b"").decode("utf-8", "ignore").strip() or "bcftools call failed")
+        raise RuntimeError(
+            (err2 or b"").decode("utf-8", "ignore").strip() or "bcftools call failed"
+        )
     if p3.returncode != 0:
-        raise RuntimeError((err3 or b"").decode("utf-8", "ignore").strip() or "bcftools norm failed")
+        raise RuntimeError(
+            (err3 or b"").decode("utf-8", "ignore").strip() or "bcftools norm failed"
+        )
     if p4.returncode != 0:
-        raise RuntimeError((err4 or b"").decode("utf-8", "ignore").strip() or "bcftools view failed")
+        raise RuntimeError(
+            (err4 or b"").decode("utf-8", "ignore").strip() or "bcftools view failed"
+        )
 
 
 def call_variants(

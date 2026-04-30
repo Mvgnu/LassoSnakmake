@@ -31,7 +31,7 @@ def test_embeddings_are_sorted_and_aligned(tmp_path: Path, monkeypatch: pytest.M
                 "window_up_nt": 9,
                 "window_down_nt": 9,
                 "nt_start_window": 0,
-                "nt_end_window": 18,
+                "nt_end_window": 9,
                 "source_locus_id": "o1",
             },
             {
@@ -48,8 +48,8 @@ def test_embeddings_are_sorted_and_aligned(tmp_path: Path, monkeypatch: pytest.M
                 "anchor_id": "a2",
                 "window_up_nt": 9,
                 "window_down_nt": 9,
-                "nt_start_window": 0,
-                "nt_end_window": 27,
+                "nt_start_window": 9,
+                "nt_end_window": 18,
                 "source_locus_id": "o2",
             },
         ]
@@ -143,7 +143,7 @@ def test_embeddings_reject_non_esm2_backend(tmp_path: Path) -> None:
                 "window_up_nt": 9,
                 "window_down_nt": 9,
                 "nt_start_window": 0,
-                "nt_end_window": 18,
+                "nt_end_window": 9,
                 "source_locus_id": "o1",
             }
         ]

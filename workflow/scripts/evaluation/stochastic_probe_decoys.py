@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import json
 import random
 import sys
@@ -14,9 +19,7 @@ from workflow.contracts.tsv import (
     validate_precursor_dataset_tsv,
     validate_probe_scores_tsv,
 )
-from workflow.scripts.embeddings.esm_long_embedder import (
-    ESM2LongEmbedder,
-)
+from workflow.scripts.embeddings.embed_candidates import ESM2LongEmbedder
 
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -25,6 +28,9 @@ if str(ROOT) not in sys.path:
 
 # Contract: this defines the basis for aa_composition embeddings.
 # Changing AA_ORDER changes vector semantics and probe score comparability across runs.
+# Actually this is just for a dumbass fallback so yuh
+# uhm
+# ...
 AA_ORDER = "ACDEFGHIKLMNPQRSTVWY"
 AA_TO_INDEX = {aa: idx for idx, aa in enumerate(AA_ORDER)}
 

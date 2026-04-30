@@ -1,3 +1,8 @@
+"""
+License: MIT
+Author: Magnus Ohle
+"""
+
 import sqlite3
 import sys
 from pathlib import Path
@@ -65,8 +70,7 @@ def map_peptides(
         id_col = "query_id"
     else:
         raise ValueError(
-            "Unsupported peptide_mapping source: "
-            f"{source} (expected dataset|query)"
+            f"Unsupported peptide_mapping source: {source} (expected dataset|query)"
         )
     validate_orf_index_sqlite(orf_db)
 

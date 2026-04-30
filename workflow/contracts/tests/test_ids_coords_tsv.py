@@ -17,7 +17,9 @@ from workflow.contracts.json_contracts import (
     validate_run_manifest,
 )
 from workflow.contracts.tsv import (
+    validate_cds_catalog_tsv,
     validate_cds_features_tsv,
+    validate_cds_reference_proteome_tsv,
     validate_conservation_frameaware_tsv,
     validate_conservation_metrics_tsv,
     validate_esm_retrieval_hits_tsv,
@@ -39,7 +41,7 @@ from workflow.contracts.tsv import (
     validate_probe_scores_tsv,
     validate_precursor_dataset_tsv,
     validate_ranked_candidates_tsv,
-    validate_rules_scores_tsv,
+    validate_rules_orf_scores_tsv,
 )
 
 
@@ -93,6 +95,61 @@ def test_validate_orf_dataset_occurrence_contracts() -> None:
     cds_iupac.loc[0, "stop_codon_triplet"] = "TRA"
     validate_cds_features_tsv(cds_iupac)
 
+    cds_catalog = pd.DataFrame(
+        [
+            {
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "cds_id": "cds1",
+                "start0": 0,
+                "end0": 12,
+                "strand": "+",
+                "frame": 0,
+                "translation_table": 11,
+                "start_codon": "ATG",
+                "stop_codon": "TAA",
+                "is_partial_5p": False,
+                "is_partial_3p": False,
+                "has_internal_stop": False,
+                "cds_len_nt": 12,
+                "cds_sha256": "a" * 64,
+                "aa_len": 3,
+                "aa_sha256": "b" * 64,
+                "structure_source": "imported_curated",
+                "structure_rank": 1,
+                "annotation_source": "imported_curated",
+                "annotation_rank": 1,
+                "parent_cds_id": "",
+                "gene_id": "LT1",
+                "gene_symbol": "pepA",
+                "product": "peptide A",
+                "family_id": "",
+                "notes": "",
+            }
+        ]
+    )
+    validate_cds_catalog_tsv(cds_catalog)
+
+    cds_reference_proteome = pd.DataFrame(
+        [
+            {
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "cds_id": "cds1",
+                "gene_id": "LT1",
+                "gene_symbol": "pepA",
+                "product": "peptide A",
+                "aa_len": 3,
+                "aa_sha256": "b" * 64,
+                "aa_sequence": "MKT",
+                "structure_source": "imported_curated",
+                "annotation_source": "imported_curated",
+                "notes": "",
+            }
+        ]
+    )
+    validate_cds_reference_proteome_tsv(cds_reference_proteome)
+
     orfs = pd.DataFrame(
         [
             {
@@ -132,7 +189,7 @@ def test_validate_orf_dataset_occurrence_contracts() -> None:
                 "window_up_nt": 9,
                 "window_down_nt": 9,
                 "nt_start_window": 0,
-                "nt_end_window": 15,
+                "nt_end_window": 9,
                 "source_locus_id": "o1",
             }
         ]
@@ -233,10 +290,30 @@ def test_validate_score_contracts() -> None:
     )
     validate_hmm_scores_tsv(hmm)
 
-    rules = pd.DataFrame(
-        [{"candidate_id": "c1", "rule_score": 1.2, "rule_failed_constraints": "", "rule_pass": True}]
+    rules_orf = pd.DataFrame(
+        [
+            {
+                "orf_id": "o1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_orf": 0,
+                "nt_end_orf": 30,
+                "peptide_seq": "MKTAAADDEE",
+                "rule_score": 7.5,
+                "predicted_core_seq": "AAADDEE",
+                "predicted_leader_seq": "MKT",
+                "predicted_core_len": 7,
+                "predicted_leader_len": 3,
+                "predicted_cleavage_position": 3,
+                "predicted_orientation": "leader_core",
+                "rule_confidence": "medium",
+                "rule_reasons": "ring_closure:+4.95;core_length:+1.00",
+            }
+        ]
     )
-    validate_rules_scores_tsv(rules)
+    validate_rules_orf_scores_tsv(rules_orf)
 
     esm = pd.DataFrame([{"candidate_id": "c1", "esm_similarity_score": 0.5}])
     validate_esm_scores_tsv(esm)
@@ -417,7 +494,10 @@ def test_conservation_metrics_p_value_and_null_n_bounds() -> None:
     valid = pd.DataFrame(
         [
             {
-                "candidate_id": "c1",
+                "orf_id": "o1",
+                "peptide_hash": "p1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
                 "observed_recurrence": 1,
                 "observed_identity": 0.5,
                 "null_N": 10,
@@ -445,7 +525,10 @@ def test_conservation_frameaware_metrics_bounds() -> None:
     valid = pd.DataFrame(
         [
             {
-                "candidate_id": "c1",
+                "orf_id": "o1",
+                "peptide_hash": "p1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
                 "observed_recurrence": 1,
                 "observed_survival": 1.0,
                 "observed_identity": 0.5,
@@ -488,15 +571,11 @@ def test_holdout_cases_and_topk_contracts() -> None:
         [
             {
                 "case_id": "case_1",
-                "peptidase_accession": "WP_1",
                 "genome_id": "g1",
-                "contig_id": "g1::c1",
-                "record_id": "c1",
-                "locus_start": 10,
-                "locus_end": 40,
-                "window_start": 0,
-                "window_end": 100,
-                "truth_seqs_hash": "a" * 64,
+                "peptidase_accession": "WP_1",
+                "truth_ref_id": "validated=WP_1|seq=1",
+                "truth_peptide_seq": "MKT",
+                "truth_peptide_hash": "a" * 64,
             }
         ]
     )
@@ -507,7 +586,10 @@ def test_holdout_cases_and_topk_contracts() -> None:
             {
                 "case_id": "case_1",
                 "method": "esm_cosine_loo",
+                "genome_id": "g1",
                 "peptidase_accession": "WP_1",
+                "truth_ref_id": "validated=WP_1|seq=1",
+                "truth_peptide_seq": "MKT",
                 "rank": 3,
                 "top1": 0,
                 "top5": 1,
@@ -530,7 +612,7 @@ def test_holdout_cases_and_topk_contracts() -> None:
             {
                 "case_id": "case_1",
                 "method": "esm_cosine_loo",
-                "peptidase_accession": "WP_1",
+                "genome_id": "g1",
                 "hit_rank": 1,
                 "candidate_orf_id": "orf_1",
                 "candidate_peptide_seq": "MKT",
@@ -541,7 +623,7 @@ def test_holdout_cases_and_topk_contracts() -> None:
             {
                 "case_id": "case_1",
                 "method": "esm_cosine_loo",
-                "peptidase_accession": "WP_1",
+                "genome_id": "g1",
                 "hit_rank": 2,
                 "candidate_orf_id": "orf_2",
                 "candidate_peptide_seq": "MRT",
@@ -567,8 +649,9 @@ def test_holdout_summary_contract() -> None:
         "run_id": "run_1",
         "config_hash": "a" * 64,
         "cluster_hits": False,
-        "search_scope": "oracle_window",
+        "search_scope": "genome_wide",
         "cases_evaluated": 4,
+        "heldout_truths_evaluated": 7,
         "reference_top_n": 5,
         "model": "facebook/esm2_t6_8M_UR50D",
         "layer": -1,
@@ -806,6 +889,55 @@ def test_genotyping_contracts() -> None:
         "warnings": ["mixed_population_signal"],
     }
     validate_genotyping_report(report)
+
+
+def test_genotyping_variant_effects_allow_duplicate_variant_ids_across_overlap_contexts() -> None:
+    effects = pd.DataFrame(
+        [
+            {
+                "variant_id": "v1",
+                "sample_id": "s1",
+                "contig_id": "ctg1",
+                "pos0": 10,
+                "ref": "A",
+                "alt": "G",
+                "af": 0.9333,
+                "call_state": "fixed_alt",
+                "effect_scope": "cds",
+                "effect_kind": "missense",
+                "frame": 2,
+                "strand": "-",
+                "aa_pos": 3,
+                "aa_ref": "P",
+                "aa_alt": "L",
+                "orf_id": "cds_minus",
+                "gene_id": "g_minus",
+                "notes": "overlap_hit=2/2",
+            },
+            {
+                "variant_id": "v1",
+                "sample_id": "s1",
+                "contig_id": "ctg1",
+                "pos0": 10,
+                "ref": "A",
+                "alt": "G",
+                "af": 0.9333,
+                "call_state": "fixed_alt",
+                "effect_scope": "cds",
+                "effect_kind": "missense",
+                "frame": 1,
+                "strand": "+",
+                "aa_pos": 4,
+                "aa_ref": "K",
+                "aa_alt": "E",
+                "orf_id": "cds_plus",
+                "gene_id": "g_plus",
+                "notes": "overlap_hit=1/2",
+            },
+        ]
+    )
+
+    validate_genotyping_variant_effects_tsv(effects)
 
 
 def test_genotyping_variants_reject_non_boolean_flags() -> None:

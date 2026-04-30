@@ -6,7 +6,14 @@ from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
+from workflow.scripts.orfs.index_orfs import build_index
 from workflow.scripts.dataset.generate_dataset import build_dataset
+
+
+def _build_orf_index(orfs_tsv: Path) -> Path:
+    orf_db = orfs_tsv.with_suffix(".sqlite")
+    build_index([orfs_tsv], orf_db, orfs_tsv.with_suffix(".recurrence.tsv"))
+    return orf_db
 
 
 def test_dataset_candidate_ids_are_stable_and_fasta_matches(tmp_path: Path) -> None:
@@ -61,12 +68,13 @@ def test_dataset_candidate_ids_are_stable_and_fasta_matches(tmp_path: Path) -> N
             },
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
+    orf_db = _build_orf_index(orfs_tsv)
 
     with contigs_fna.open("w", encoding="utf-8") as handle:
         SeqIO.write([SeqRecord(Seq("ATGAAAACCGGG" * 10), id="g1::c1", description="")], handle, "fasta")
 
-    build_dataset(lab_csv, orfs_tsv, contigs_fna, out_faa_1, out_tsv_1, 3, 0, 1000, 0, 1000)
-    build_dataset(lab_csv, orfs_tsv, contigs_fna, out_faa_2, out_tsv_2, 3, 0, 1000, 0, 1000)
+    build_dataset(lab_csv, orf_db, contigs_fna, out_faa_1, out_tsv_1, 3, 0, 1000, 0, 1000)
+    build_dataset(lab_csv, orf_db, contigs_fna, out_faa_2, out_tsv_2, 3, 0, 1000, 0, 1000)
 
     ds1 = pd.read_csv(out_tsv_1, sep="\t")
     ds2 = pd.read_csv(out_tsv_2, sep="\t")
@@ -105,11 +113,12 @@ def test_dataset_rejects_orf_contig_not_present_in_fasta(tmp_path: Path) -> None
             }
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
+    orf_db = _build_orf_index(orfs_tsv)
     with contigs_fna.open("w", encoding="utf-8") as handle:
         SeqIO.write([SeqRecord(Seq("ATGAAAACCGGG" * 2), id="g1::c1", description="")], handle, "fasta")
 
     with pytest.raises(ValueError):
-        build_dataset(lab_csv, orfs_tsv, contigs_fna, out_faa, out_tsv, 3, 0, 1000, 0, 1000)
+        build_dataset(lab_csv, orf_db, contigs_fna, out_faa, out_tsv, 3, 0, 1000, 0, 1000)
 
 
 def test_dataset_extension_ranges_allow_zero_or_in_configured_bounds(tmp_path: Path) -> None:
@@ -188,13 +197,14 @@ def test_dataset_extension_ranges_allow_zero_or_in_configured_bounds(tmp_path: P
             },
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
+    orf_db = _build_orf_index(orfs_tsv)
 
     with contigs_fna.open("w", encoding="utf-8") as handle:
         SeqIO.write([SeqRecord(Seq("ATG" * 50), id="g1::c1", description="")], handle, "fasta")
 
     build_dataset(
         lab_csv,
-        orfs_tsv,
+        orf_db,
         contigs_fna,
         out_faa,
         out_tsv,
@@ -241,12 +251,68 @@ def test_dataset_does_not_collapse_isoleucine_and_leucine(tmp_path: Path) -> Non
             }
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
+    orf_db = _build_orf_index(orfs_tsv)
     with contigs_fna.open("w", encoding="utf-8") as handle:
         SeqIO.write([SeqRecord(Seq("ATG" * 20), id="g1::c1", description="")], handle, "fasta")
 
-    build_dataset(lab_csv, orfs_tsv, contigs_fna, out_faa, out_tsv, 3, 0, 1000, 0, 1000)
+    build_dataset(lab_csv, orf_db, contigs_fna, out_faa, out_tsv, 3, 0, 1000, 0, 1000)
     dataset = pd.read_csv(out_tsv, sep="\t")
     assert dataset.empty
+
+
+def test_dataset_aho_matcher_preserves_overlaps_and_duplicate_core_labels(tmp_path: Path) -> None:
+    lab_csv = tmp_path / "lab_core.csv"
+    orfs_tsv = tmp_path / "orfs.tsv"
+    contigs_fna = tmp_path / "contigs.fna"
+    out_faa = tmp_path / "dataset.faa"
+    out_tsv = tmp_path / "dataset.tsv"
+
+    pd.DataFrame(
+        [
+            {"anchor_id": "anchor_a", "core_peptide": "ABA"},
+            {"anchor_id": "anchor_b", "core_peptide": "BA"},
+            {"anchor_id": "anchor_c", "core_peptide": "ABA"},
+        ]
+    ).to_csv(lab_csv, index=False)
+    pd.DataFrame(
+        [
+            {
+                "orf_id": "o1",
+                "peptide_hash": "h1",
+                "genome_id": "g1",
+                "contig_id": "g1::c1",
+                "strand": "+",
+                "frame": 0,
+                "nt_start_orf": 0,
+                "nt_end_orf": 15,
+                "aa_len": 5,
+                "start_codon_triplet": "ATG",
+                "has_start_codon": True,
+                "stop_codon_present": True,
+                "source": "six_frame",
+                "peptide_seq": "ABABA",
+            },
+        ]
+    ).to_csv(orfs_tsv, sep="\t", index=False)
+    orf_db = _build_orf_index(orfs_tsv)
+    with contigs_fna.open("w", encoding="utf-8") as handle:
+        SeqIO.write([SeqRecord(Seq("ATG" * 20), id="g1::c1", description="")], handle, "fasta")
+
+    build_dataset(lab_csv, orf_db, contigs_fna, out_faa, out_tsv, 2, 0, 1000, 0, 1000)
+    dataset = pd.read_csv(out_tsv, sep="\t")
+
+    observed = {
+        (str(row.anchor_id), int(row.nt_start_core), int(row.nt_end_core))
+        for row in dataset.itertuples(index=False)
+    }
+    assert observed == {
+        ("anchor_a", 0, 9),
+        ("anchor_a", 6, 15),
+        ("anchor_b", 3, 9),
+        ("anchor_b", 9, 15),
+        ("anchor_c", 0, 9),
+        ("anchor_c", 6, 15),
+    }
 
 
 def test_dataset_windows_match_full_candidate_peptide_interval(tmp_path: Path) -> None:
@@ -293,12 +359,13 @@ def test_dataset_windows_match_full_candidate_peptide_interval(tmp_path: Path) -
             },
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
+    orf_db = _build_orf_index(orfs_tsv)
     with contigs_fna.open("w", encoding="utf-8") as handle:
         SeqIO.write([SeqRecord(Seq("ATG" * 60), id="g1::c1", description="")], handle, "fasta")
 
     build_dataset(
         lab_csv,
-        orfs_tsv,
+        orf_db,
         contigs_fna,
         out_faa,
         out_tsv,
@@ -426,8 +493,9 @@ def test_dataset_rejects_invalid_core_peptide_characters(tmp_path: Path) -> None
     with contigs_fna.open("w", encoding="utf-8") as handle:
         SeqIO.write([SeqRecord(Seq("ATG" * 10), id="g1::c1", description="")], handle, "fasta")
 
+    orf_db = _build_orf_index(orfs_tsv)
     with pytest.raises(ValueError, match="unsupported characters"):
-        build_dataset(lab_csv, orfs_tsv, contigs_fna, out_faa, out_tsv, 3, 0, 1000, 0, 1000)
+        build_dataset(lab_csv, orf_db, contigs_fna, out_faa, out_tsv, 3, 0, 1000, 0, 1000)
 
 
 def test_dataset_is_orf_driven_per_genome_for_core_matching(tmp_path: Path) -> None:
@@ -476,6 +544,7 @@ def test_dataset_is_orf_driven_per_genome_for_core_matching(tmp_path: Path) -> N
             },
         ]
     ).to_csv(orfs_tsv, sep="\t", index=False)
+    orf_db = _build_orf_index(orfs_tsv)
     with contigs_fna.open("w", encoding="utf-8") as handle:
         SeqIO.write(
             [
@@ -488,7 +557,7 @@ def test_dataset_is_orf_driven_per_genome_for_core_matching(tmp_path: Path) -> N
 
     build_dataset(
         lab_csv,
-        orfs_tsv,
+        orf_db,
         contigs_fna,
         out_faa,
         out_tsv,

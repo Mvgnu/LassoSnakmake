@@ -1,0 +1,192 @@
+seed: 42
+genetic_table: 11
+input_dir: "input"
+output_dir: "/Users/magnusohle/cursorprojects/Bioinfo-labrotation/LabRotation-2026/scoped_output"
+
+pipeline_core:
+  enabled: true
+
+genome_ingest:
+  enabled: true
+  limit_gbks: 0
+  fail_on_malformed_gbk: false
+  region_filter:
+    enabled: true
+    mode: "feature_qualifier"
+    feature_type: "region"
+    feature_qualifier: "product"
+    feature_value: "lassopeptide"
+
+cds_annotation:
+  orthogroups:
+    enabled: false
+
+orf_harvesting:
+  enabled: true
+  min_aa: 30
+  max_aa: 300
+  include_cds: false
+  start_codons: ["ATG", "GTG", "TTG"]
+  min_reporting_genomes: 2
+  min_reporting_aa: 30
+  recurrence_blast:
+    enabled: true
+    min_occurrence_count: 20
+    containment_identity_fraction: 0.8
+    batch_size: 5
+    top_hits: 5
+    program: "blastp"
+    database: "nr"
+    url: "https://blast.ncbi.nlm.nih.gov/Blast.cgi"
+    tool: "LabRotation2026"
+    email: "magnus.ohle@student.uni-tuebingen.de"
+    submit_interval_seconds: 10
+    poll_interval_seconds: 60
+    max_wait_minutes: 180
+
+dataset:
+  enabled: true
+  lab_csv: "input/lab_core_lasso.tsv"
+  source_input_dir: "dataset_genomes"
+  source_limit_gbks: 0
+  source_region_filter:
+    enabled: true
+    mode: "accession_window"
+    flank_nt: 20000
+    anchor_csv: "/Users/magnusohle/cursorprojects/Bioinfo-labrotation/lab_lasso_peptides.csv"
+    anchor_csv_delimiter: ";"
+    anchor_accession_column: "Peptidase accessione"
+    accession_feature_types: ["CDS"]
+    accession_qualifiers: ["protein_id", "locus_tag", "gene", "old_locus_tag"]
+  min_core_aa: 6
+  nterm_extension_min_aa: 8
+  nterm_extension_max_aa: 100
+  cterm_extension_min_aa: 0
+  cterm_extension_max_aa: 4
+
+peptide_mapping:
+  enabled: false
+  source: "dataset"
+  query_tsv: null
+
+embeddings:
+  enabled: true
+  backend: "esm2"
+  model: "facebook/esm2_t6_8M_UR50D"
+  layer: -1
+  max_residues: 1022
+  chunk_overhang: 0
+  device: "mps"
+
+scoring:
+  enabled: true
+  hmm_enabled: true
+  esm_enabled: true
+  blast_enabled: true
+  reference_source: "dataset"
+  reference_faa: null
+  hmm_profile_mode: "build_from_dataset"
+  hmm_profile: "input/classifier.hmm"
+  hmm_build_faa: null
+  hmmbuild_bin: "hmmbuild"
+  hmmsearch_bin: "hmmsearch"
+  mafft_bin: "mafft"
+  blastp_bin: "blastp"
+  hmm_evalue_cutoff: 0.01
+  rules_enabled: true
+  rules_json: "input/rules.json"
+  rules_top_n_predictions: 3
+  rules_allow_inverted: false
+  rules_min_leader_aa: 10
+  esm_reference_pt: null
+  esm_reference_ids: null
+  esm_score_mode: "top_n_mean"
+  esm_top_n: 5
+  esm_score_batch_size: 512
+  blast_top_n: 5
+  blast_max_target_seqs: 0
+
+ranking:
+  enabled: true
+  primary_score: "esm_top_n_mean_similarity"
+  min_rule_score: null
+  top_n_per_genome: 0
+  cluster_input_mode: "top_n_per_genome"
+  cluster_top_n_per_genome: 50
+  weights:
+    hmm_bitscore: 0.0
+    hmm_hit: 0.0
+    rule_score: 0.0
+    esm_similarity_score: 0.0
+    esm_top_n_mean_similarity: 1.0
+
+codon_usage:
+  enabled: false
+
+conservation:
+  enabled: true
+  selection_source: "ranking"
+  selection_scope: "per_genome"
+  frameaware_enabled: false
+  shuffle_iterations: 50
+  shuffle_mode: "within_aa_permutation"
+  codon_usage_scope: "per_genome"
+  codon_usage_basis: "cds"
+  codon_usage_pseudocount: 1.0
+  reference_family_baseline_enabled: false
+  reference_family_source: "dataset"
+  reference_family_faa: null
+  reference_family_metric: "top_n_mean_identity"
+  reference_family_top_n: 5
+  reference_family_null_baseline_enabled: false
+  frameaware_null_basis: "frame_agnostic_other_frames"
+  frameaware_other_frame_selection: "cycle"
+  top_n: 10
+
+qc_validation:
+  enabled: true
+  top_n: 25
+
+reporting:
+  enabled: true
+  top_n: 50
+
+probe_validation:
+  enabled: false
+  positive_source: "dataset"
+  positive_faa: "input/validated_precursors.faa"
+  n_decoys: 2000
+  min_aa: 20
+  max_aa: 120
+  top_n: 5
+  backend: "esm2"
+  model: "facebook/esm2_t6_8M_UR50D"
+  layer: -1
+  batch_size: 32
+  max_residues: 1022
+  chunk_stride: 0
+  max_batch_residues: 12000
+  device: "cpu"
+
+evaluation_holdout:
+  enabled: true
+  esm_enabled: true
+  hmm_enabled: true
+  blast_enabled: true
+  truth_source: "dataset"
+  validated_faa: "input/validated_precursors.faa"
+  window_nt: 20000
+  search_scope: "genome_wide"
+  limit_gbks: 0
+  limit_loci: 0
+  method: "esm_cosine_loo"
+  hmm_method: "hmm_loo"
+  blast_method: "blastp_loo"
+  cluster_hits: true
+  top_k_candidates: 10
+  reference_top_n: 5
+  model: "facebook/esm2_t6_8M_UR50D"
+  layer: -1
+  max_residues: 1022
+  chunk_overhang: 0
+  device: "cpu"

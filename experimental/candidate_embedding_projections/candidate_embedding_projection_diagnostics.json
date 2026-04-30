@@ -1,0 +1,20 @@
+{
+  "pca": {
+    "trustworthiness_at_15": 0.9380814224459358,
+    "pairwise_distance_spearman": 0.9123839230801915,
+    "explained_variance_sum": 0.6021925806999207
+  },
+  "mds": {
+    "trustworthiness_at_15": 0.9401858454511558,
+    "pairwise_distance_spearman": 0.9708775989781296,
+    "stress": 21.295927160980348
+  },
+  "umap": {
+    "trustworthiness_at_15": 0.9501150027964206,
+    "pairwise_distance_spearman": 0.06087366446286775
+  },
+  "tsne": {
+    "trustworthiness_at_15": 0.9718998182326621,
+    "pairwise_distance_spearman": 0.4215220463912599
+  }
+}

@@ -1,8 +1,11 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -40,7 +43,9 @@ def run_fastp_for_samples(
         r1 = Path(str(row.fastq_r1))
         r2 = Path(str(row.fastq_r2))
         if not r1.exists() or not r2.exists():
-            raise FileNotFoundError(f"FASTQ pair missing for sample '{sample_id}': {r1}, {r2}")
+            raise FileNotFoundError(
+                f"FASTQ pair missing for sample '{sample_id}': {r1}, {r2}"
+            )
 
         fastq_dir = out_filtered_tsv.parent / "fastq"
         raw_qc_dir = out_raw_qc_tsv.parent / "raw"
@@ -73,9 +78,13 @@ def run_fastp_for_samples(
 
         payload = json.loads(out_json.read_text(encoding="utf-8"))
         summary = payload.get("summary", {}) if isinstance(payload, dict) else {}
-        before = summary.get("before_filtering", {}) if isinstance(summary, dict) else {}
+        before = (
+            summary.get("before_filtering", {}) if isinstance(summary, dict) else {}
+        )
         after = summary.get("after_filtering", {}) if isinstance(summary, dict) else {}
-        adapter = payload.get("adapter_cutting", {}) if isinstance(payload, dict) else {}
+        adapter = (
+            payload.get("adapter_cutting", {}) if isinstance(payload, dict) else {}
+        )
 
         filtered_rows.append(
             {
@@ -92,13 +101,17 @@ def run_fastp_for_samples(
                 "input_bases": int(before.get("total_bases", 0)),
                 "output_bases": int(after.get("total_bases", 0)),
                 "q30_rate_after": _float_or_zero(after.get("q30_rate", 0.0)),
-                "pct_adapter": _float_or_zero(adapter.get("adapter_trimmed_reads", 0.0)),
+                "pct_adapter": _float_or_zero(
+                    adapter.get("adapter_trimmed_reads", 0.0)
+                ),
                 "fastp_json": str(out_json),
                 "fastp_html": str(out_html),
             }
         )
 
-    filtered_df = pd.DataFrame(filtered_rows).sort_values(["sample_id"], kind="mergesort")
+    filtered_df = pd.DataFrame(filtered_rows).sort_values(
+        ["sample_id"], kind="mergesort"
+    )
     validate_genotyping_samples_tsv(filtered_df[["sample_id", "fastq_r1", "fastq_r2"]])
     qc_df = pd.DataFrame(qc_rows).sort_values(["sample_id"], kind="mergesort")
 

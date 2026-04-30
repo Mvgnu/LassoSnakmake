@@ -79,7 +79,7 @@ def _write_dataset(path: Path) -> None:
                 "window_up_nt": 9,
                 "window_down_nt": 9,
                 "nt_start_window": 0,
-                "nt_end_window": 24,
+                "nt_end_window": 15,
                 "source_locus_id": "o1",
             },
             {
@@ -96,8 +96,8 @@ def _write_dataset(path: Path) -> None:
                 "anchor_id": "a2",
                 "window_up_nt": 9,
                 "window_down_nt": 9,
-                "nt_start_window": 0,
-                "nt_end_window": 39,
+                "nt_start_window": 15,
+                "nt_end_window": 30,
                 "source_locus_id": "o2",
             },
         ]

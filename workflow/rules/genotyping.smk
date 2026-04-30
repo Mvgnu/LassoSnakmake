@@ -165,6 +165,7 @@ rule filter_genotyping_variants:
         raw_variants_tsv=f"{OUTPUT_DIR}/genotyping/variants/raw_variants.tsv",
         mapping_qc_tsv=f"{OUTPUT_DIR}/genotyping/qc/mapping_qc.tsv",
         coverage_summary_tsv=f"{OUTPUT_DIR}/genotyping/qc/coverage_summary.tsv",
+        pileup_by_pos_tsv_gz=f"{OUTPUT_DIR}/genotyping/evidence/pileup_by_pos.tsv.gz",
         pileup_summary_tsv=f"{OUTPUT_DIR}/genotyping/evidence/pileup_summary.tsv",
         repeat_regions_bed=f"{OUTPUT_DIR}/genotyping/qc/repeat_regions.bed",
         callable_regions_bed=f"{OUTPUT_DIR}/genotyping/qc/callable_regions.bed",
@@ -259,7 +260,7 @@ rule genotyping_variant_effects:
     input:
         variants_tsv=f"{OUTPUT_DIR}/genotyping/variants/variants.tsv",
         contigs_fna=f"{OUTPUT_DIR}/genomes/contigs.fna",
-        cds_tsv=f"{OUTPUT_DIR}/genomes/cds.tsv",
+        cds_catalog_tsv=f"{OUTPUT_DIR}/cds_annotation/reference/cds.catalog.tsv",
     output:
         effects_tsv=f"{OUTPUT_DIR}/genotyping/effects/variant_effects.tsv",
     params:

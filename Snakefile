@@ -70,6 +70,9 @@ if domain_enabled("genotyping_bench", False):
 if domain_enabled("genome_ingest", True):
     include: "workflow/rules/genome_ingest.smk"
 
+if domain_enabled("cds_annotation", True):
+    include: "workflow/rules/cds_annotation.smk"
+
 if domain_enabled("orf_harvesting", True):
     include: "workflow/rules/orf_harvesting.smk"
 
@@ -138,6 +141,23 @@ def all_targets() -> list[str]:
     if domain_enabled("orf_harvesting", True):
         targets.append(f"{OUTPUT_DIR}/orfs/orf_summary.tsv")
         targets.append(f"{OUTPUT_DIR}/orfs/interesting_orfs.tsv")
+        if bool(
+            config.get("orf_harvesting", {})
+            .get("recurrence_blast", {})
+            .get("enabled", False)
+        ):
+            targets.append(f"{OUTPUT_DIR}/orfs/peptide_recurrence_blast_queries.tsv")
+            targets.append(f"{OUTPUT_DIR}/orfs/peptide_recurrence_blast_hits.tsv")
+    if domain_enabled("cds_annotation", True):
+        targets.append(f"{OUTPUT_DIR}/cds_annotation/reference/cds.catalog.tsv")
+        targets.append(f"{OUTPUT_DIR}/cds_annotation/reference/cds_qc.tsv")
+        targets.append(f"{OUTPUT_DIR}/cds_annotation/reference/proteome.faa")
+        targets.append(f"{OUTPUT_DIR}/cds_annotation/reference/proteome.tsv")
+        targets.append(f"{OUTPUT_DIR}/cds_annotation/reference/homology_hits.tsv")
+        targets.append(f"{OUTPUT_DIR}/cds_annotation/reference/domain_hits.tsv")
+        if bool(config.get("cds_annotation", {}).get("orthogroups", {}).get("enabled", True)):
+            targets.append(f"{OUTPUT_DIR}/cds_annotation/reference/orthogroups.tsv")
+        targets.append(f"{OUTPUT_DIR}/cds_annotation/reference/summary/cds_annotation_report.json")
     if domain_enabled("ranking", True):
         targets.append(f"{OUTPUT_DIR}/scoring/retrieved_orfs.tsv")
         targets.append(f"{OUTPUT_DIR}/scoring/retrieved_orf_regions.tsv")

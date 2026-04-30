@@ -11,18 +11,76 @@ genome_ingest:
   limit_gbks: 12
   fail_on_malformed_gbk: false
 
+cds_annotation:
+  enabled: true
+  mode: "import_only"  # import_only | call_only | hybrid
+  orthogroups:
+    enabled: true
+  reference:
+    prefer_imported_structural: true
+    imported:
+      gbk: null
+      gff3: null
+      cds_tsv: null
+    pyrodigal:
+      enabled: false
+      mode: "single"  # single | meta
+      translation_table: "auto"
+      min_gene_nt: 90
+      mask_unknown_regions: true
+      closed_ends: false
+      training_file: null
+    bakta:
+      enabled: false
+      db: null
+      db_type: "light"  # light | full
+      use_regions_from_structural_catalog: true
+    pgap_import:
+      enabled: false
+      gbk: null
+      gff3: null
+  libraries:
+    proteins: []
+    hmms: []
+  precedence:
+    structure: ["imported_curated", "pgap_import", "bakta_regions", "pyrodigal", "homology_rescued", "genome_ingest"]
+    annotation: ["imported_curated", "pgap_import", "bakta", "diamond", "hmmer", "genome_ingest"]
+  projection:
+    enabled: true
+    strategy: "consensus_chain"  # consensus_chain | consensus_map | variant_apply
+    discover_novel_cds: false
+    novel_caller: "pyrodigal"
+    include_novel_in_proteome: false
+
 orf_harvesting:
   enabled: true
   min_aa: 20
   max_aa: 300
+  scheduler_cores: 1
   include_cds: false
   start_codons: ["ATG", "GTG", "TTG"]
   min_reporting_genomes: 2
   min_reporting_aa: 30
+  recurrence_blast:
+    enabled: false
+    min_occurrence_count: 20
+    containment_identity_fraction: 0.8
+    batch_size: 5
+    top_hits: 5
+    program: "blastp"
+    database: "nr"
+    url: "https://blast.ncbi.nlm.nih.gov/Blast.cgi"
+    tool: "LabRotation2026"
+    email: null
+    submit_interval_seconds: 10
+    poll_interval_seconds: 60
+    max_wait_minutes: 180
 
 dataset:
   enabled: true
   lab_csv: "input/lab_core_lasso.tsv"
+  source_input_dir: null
+  source_limit_gbks: 0
   min_core_aa: 6
   nterm_extension_min_aa: 8
   nterm_extension_max_aa: 100
@@ -47,28 +105,41 @@ scoring:
   enabled: true
   hmm_enabled: true
   esm_enabled: true
+  blast_enabled: false
   reference_source: "dataset"  # dataset | validated_faa
+  reference_faa: null
   hmm_profile_mode: "build_from_dataset"  # provided | build_from_dataset | build_from_fasta
   hmm_profile: "input/classifier.hmm"
   hmm_build_faa: null
   hmmbuild_bin: "hmmbuild"
   hmmsearch_bin: "hmmsearch"
   mafft_bin: "mafft"
+  blastp_bin: "blastp"
   hmm_evalue_cutoff: 0.01
+  rules_enabled: false
+  rules_json: null
+  rules_top_n_predictions: 3
+  rules_allow_inverted: false
+  rules_min_leader_aa: 10
   esm_reference_pt: null
   esm_reference_ids: null
   esm_score_mode: "top_n_mean"  # best_similarity | top_n_mean
   esm_top_n: 5
   esm_score_batch_size: 2048
+  blast_top_n: 5
+  blast_max_target_seqs: 0
 
 ranking:
   enabled: true
-  primary_score: "esm_top_n_mean_similarity"  # esm_similarity_score | esm_top_n_mean_similarity | hmm_bitscore | hmm_hit | composite
+  primary_score: "esm_top_n_mean_similarity"  # esm_similarity_score | esm_top_n_mean_similarity | hmm_bitscore | hmm_hit | rule_score | composite
+  min_rule_score: null
   top_n_per_genome: 0
-  cluster_overlap_threshold: 0.8
+  cluster_input_mode: "top_n_per_genome"  # all_ranked | hmm_positive_only | top_n_per_genome
+  cluster_top_n_per_genome: 50
   weights:
     hmm_bitscore: 0.0
     hmm_hit: 0.0
+    rule_score: 0.0
     esm_similarity_score: 0.0
     esm_top_n_mean_similarity: 1.0
 
@@ -85,9 +156,9 @@ genotyping:
   min_mapq: 20
   min_variant_qual: 20.0
   min_variant_depth: 10
-  fixed_af_min: 0.6
-  mixed_af_min: 0.4
-  mixed_af_max: 0.6
+  fixed_af_min: 0.85
+  mixed_af_min: 0.15
+  mixed_af_max: 0.85
   repeat_window_nt: 200
   repeat_depth_ratio: 3.0
   low_mapping_rate_threshold: 0.8
@@ -168,6 +239,12 @@ conservation:
   codon_usage_scope: "per_genome"
   codon_usage_basis: "cds"
   codon_usage_pseudocount: 1.0
+  reference_family_baseline_enabled: false
+  reference_family_source: "dataset"  # dataset | validated_faa
+  reference_family_faa: null
+  reference_family_metric: "top_n_mean_identity"  # best_identity | top_n_mean_identity
+  reference_family_top_n: 5
+  reference_family_null_baseline_enabled: false
   frameaware_null_basis: "frame_agnostic_other_frames"
   frameaware_other_frame_selection: "cycle"
   top_n: 10
@@ -202,7 +279,7 @@ evaluation_holdout:
   truth_source: "dataset"  # validated_faa | dataset
   validated_faa: "input/validated_precursors.faa"
   window_nt: 20000
-  search_scope: "oracle_window"  # oracle_window | genome_wide
+  search_scope: "genome_wide"
   limit_gbks: 0
   limit_loci: 0
   method: "esm_cosine_loo"

@@ -1,4 +1,7 @@
-from __future__ import annotations
+"""
+License: MIT
+Author: Magnus Ohle
+"""
 
 import hashlib
 import json
@@ -35,16 +38,28 @@ def run_checked(cmd: list[str], *, stdin=None) -> subprocess.CompletedProcess[st
 
 
 def run_pipe(cmd1: list[str], cmd2: list[str]) -> None:
-    with subprocess.Popen(cmd1, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=False) as p1:
-        with subprocess.Popen(cmd2, stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=False) as p2:
+    with subprocess.Popen(
+        cmd1, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=False
+    ) as p1:
+        with subprocess.Popen(
+            cmd2,
+            stdin=p1.stdout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=False,
+        ) as p2:
             if p1.stdout is not None:
                 p1.stdout.close()
             _, err2 = p2.communicate()
         _, err1 = p1.communicate()
         if p1.returncode != 0:
-            raise RuntimeError(f"Pipeline command failed ({' '.join(cmd1)}): {(err1 or b'').decode('utf-8', 'ignore')}")
+            raise RuntimeError(
+                f"Pipeline command failed ({' '.join(cmd1)}): {(err1 or b'').decode('utf-8', 'ignore')}"
+            )
         if p2.returncode != 0:
-            raise RuntimeError(f"Pipeline command failed ({' '.join(cmd2)}): {(err2 or b'').decode('utf-8', 'ignore')}")
+            raise RuntimeError(
+                f"Pipeline command failed ({' '.join(cmd2)}): {(err2 or b'').decode('utf-8', 'ignore')}"
+            )
 
 
 def sha256_text(text: str) -> str:
@@ -104,7 +119,9 @@ def parse_bed_intervals(path: Path) -> dict[str, list[tuple[int, int]]]:
     return out
 
 
-def parse_sample_bed_intervals(path: Path) -> dict[tuple[str, str], list[tuple[int, int]]]:
+def parse_sample_bed_intervals(
+    path: Path,
+) -> dict[tuple[str, str], list[tuple[int, int]]]:
     out: dict[tuple[str, str], list[tuple[int, int]]] = {}
     if not path.exists():
         raise FileNotFoundError(f"BED file not found: {path}")
@@ -136,7 +153,9 @@ def parse_sample_bed_intervals(path: Path) -> dict[tuple[str, str], list[tuple[i
     return out
 
 
-def interval_overlaps(start: int, end: int, intervals: Iterable[tuple[int, int]]) -> bool:
+def interval_overlaps(
+    start: int, end: int, intervals: Iterable[tuple[int, int]]
+) -> bool:
     for left, right in intervals:
         if right <= start:
             continue

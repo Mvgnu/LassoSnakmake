@@ -1,6 +1,7 @@
 ---
 name: "genotyping_bench"
 description: "Benchmark harness comparing authoritative genotyping vs baseline genotyping: concordance, diffs, and summary report"
+author: "Magnus Ohle"
 paths:
   current: []
   target:
@@ -39,6 +40,9 @@ status: "active"
 - Compare outputs from:
   - `genotyping` (authoritative)
   - `genotyping_baseline` (usual toolchain)
+- The intended comparison is behaviorally meaningful:
+  - authoritative `genotyping` recomputes final support from BAM pileup evidence.
+  - baseline keeps bcftools-derived VCF field decisions.
 - Emit:
   - diffs (actionable)
   - metrics (quantitative)
@@ -65,6 +69,7 @@ Required metrics:
 - Jaccard index on pass sites
 - precision/recall of authoritative pass sites vs baseline pass sites (both directions)
 - mixed-site rate and mixed clustering summary.
+- pileup-driven authoritative changes must surface through the same diff categories as any other disagreement.
 
 Outputs:
 - `metrics/variant_metrics.tsv`
@@ -86,6 +91,7 @@ When consensus sequences exist for both domains:
 ## Proteome Comparison (optional)
 When both proteomes exist:
 - compare:
+  - primarily by stable CDS anchor (`parent_cds_id`) when present
   - exact AA identity rate
   - number of proteins changed
   - stop-gained/frameshift proxies when reported

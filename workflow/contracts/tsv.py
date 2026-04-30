@@ -40,6 +40,49 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "gene",
         "source_path",
     ),
+    "cds_catalog": (
+        "genome_id",
+        "contig_id",
+        "cds_id",
+        "start0",
+        "end0",
+        "strand",
+        "frame",
+        "translation_table",
+        "start_codon",
+        "stop_codon",
+        "is_partial_5p",
+        "is_partial_3p",
+        "has_internal_stop",
+        "cds_len_nt",
+        "cds_sha256",
+        "aa_len",
+        "aa_sha256",
+        "structure_source",
+        "structure_rank",
+        "annotation_source",
+        "annotation_rank",
+        "parent_cds_id",
+        "gene_id",
+        "gene_symbol",
+        "product",
+        "family_id",
+        "notes",
+    ),
+    "cds_reference_proteome": (
+        "genome_id",
+        "contig_id",
+        "cds_id",
+        "gene_id",
+        "gene_symbol",
+        "product",
+        "aa_len",
+        "aa_sha256",
+        "aa_sequence",
+        "structure_source",
+        "annotation_source",
+        "notes",
+    ),
     "orfs": (
         "orf_id",
         "peptide_hash",
@@ -135,12 +178,6 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "hmm_evalue",
         "hmm_bitscore",
     ),
-    "rules_scores": (
-        "candidate_id",
-        "rule_score",
-        "rule_failed_constraints",
-        "rule_pass",
-    ),
     "esm_scores": (
         "candidate_id",
         "esm_similarity_score",
@@ -171,6 +208,39 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "esm_best_match_id",
         "esm_top_n_mean_similarity",
     ),
+    "blast_orf_scores": (
+        "orf_id",
+        "genome_id",
+        "contig_id",
+        "strand",
+        "frame",
+        "nt_start_orf",
+        "nt_end_orf",
+        "peptide_seq",
+        "blast_bitscore",
+        "blast_evalue",
+        "blast_best_match_id",
+        "blast_top_n_mean_similarity",
+    ),
+    "rules_orf_scores": (
+        "orf_id",
+        "genome_id",
+        "contig_id",
+        "strand",
+        "frame",
+        "nt_start_orf",
+        "nt_end_orf",
+        "peptide_seq",
+        "rule_score",
+        "predicted_core_seq",
+        "predicted_leader_seq",
+        "predicted_core_len",
+        "predicted_leader_len",
+        "predicted_cleavage_position",
+        "predicted_orientation",
+        "rule_confidence",
+        "rule_reasons",
+    ),
     "retrieved_orfs": (
         "orf_id",
         "genome_id",
@@ -193,6 +263,36 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "representative_retrieval_score",
         "cluster_size",
     ),
+    "orf_recurrence_blast_queries": (
+        "peptide_hash",
+        "peptide_seq",
+        "aa_len",
+        "genome_count",
+        "occurrence_count",
+        "recurrence_score",
+        "blast_query_selected",
+        "blast_representative_peptide_hash",
+        "blast_representative_peptide_seq",
+    ),
+    "orf_recurrence_blast_hits": (
+        "query_peptide_hash",
+        "query_peptide_seq",
+        "query_aa_len",
+        "hit_rank",
+        "subject_id",
+        "subject_accession",
+        "subject_description",
+        "evalue",
+        "bitscore",
+        "identities",
+        "positives",
+        "gaps",
+        "align_len",
+        "query_start",
+        "query_end",
+        "subject_start",
+        "subject_end",
+    ),
     "esm_retrieval_hits": (
         "candidate_id",
         "candidate_genome_id",
@@ -210,20 +310,19 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
     ),
     "holdout_cases": (
         "case_id",
-        "peptidase_accession",
         "genome_id",
-        "contig_id",
-        "record_id",
-        "locus_start",
-        "locus_end",
-        "window_start",
-        "window_end",
-        "truth_seqs_hash",
+        "peptidase_accession",
+        "truth_ref_id",
+        "truth_peptide_seq",
+        "truth_peptide_hash",
     ),
     "holdout_topk": (
         "case_id",
         "method",
+        "genome_id",
         "peptidase_accession",
+        "truth_ref_id",
+        "truth_peptide_seq",
         "rank",
         "top1",
         "top5",
@@ -235,7 +334,7 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
     "holdout_top_hits": (
         "case_id",
         "method",
-        "peptidase_accession",
+        "genome_id",
         "hit_rank",
         "candidate_orf_id",
         "candidate_peptide_seq",
@@ -439,6 +538,61 @@ def validate_cds_features_tsv(df: pd.DataFrame) -> None:
     _ensure_sorted(df, ["contig_id", "strand", "nt_start_cds", "cds_id"])
 
 
+def validate_cds_catalog_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "cds_catalog")
+    if df["cds_id"].duplicated().any():
+        raise ValueError("cds_id must be unique in cds_catalog")
+    for col in [
+        "genome_id",
+        "contig_id",
+        "cds_id",
+        "structure_source",
+        "annotation_source",
+    ]:
+        if (df[col].astype(str).str.strip() == "").any():
+            raise ValueError(f"{col} must be non-empty in cds_catalog")
+    _validate_coords(df, "start0", "end0")
+    for row in df[["strand", "frame"]].itertuples(index=False):
+        validate_strand_frame(str(row[0]), int(row[1]))
+    for col in ["start_codon", "stop_codon"]:
+        values = df[col].astype(str).str.upper()
+        if values.str.len().ne(3).any():
+            raise ValueError(f"{col} must contain 3-nt codon triplets in cds_catalog")
+        if (~values.str.fullmatch(r"[ACGTRYSWKMBDHVN]{3}")).any():
+            raise ValueError(
+                f"{col} must contain valid IUPAC DNA codons in cds_catalog"
+            )
+    for col in ["cds_len_nt", "aa_len", "structure_rank", "annotation_rank", "translation_table"]:
+        numeric = pd.to_numeric(df[col], errors="coerce")
+        if numeric.isna().any():
+            raise ValueError(f"{col} must be numeric in cds_catalog")
+        if (numeric.astype(int) < 0).any():
+            raise ValueError(f"{col} must be >= 0 in cds_catalog")
+    for col in ["is_partial_5p", "is_partial_3p", "has_internal_stop"]:
+        if df[col].isna().any():
+            raise ValueError(f"{col} must be non-null in cds_catalog")
+    for col in ["cds_sha256", "aa_sha256"]:
+        values = df[col].astype(str)
+        if (~values.str.fullmatch(r"[0-9a-f]{64}")).any():
+            raise ValueError(f"{col} must contain 64-char sha256 hex strings in cds_catalog")
+    _ensure_sorted(df, ["contig_id", "strand", "start0", "cds_id"])
+
+
+def validate_cds_reference_proteome_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "cds_reference_proteome")
+    if df["cds_id"].duplicated().any():
+        raise ValueError("cds_id must be unique in cds_reference_proteome")
+    for col in ["genome_id", "contig_id", "cds_id", "aa_sha256", "aa_sequence"]:
+        if (df[col].astype(str).str.strip() == "").any():
+            raise ValueError(f"{col} must be non-empty in cds_reference_proteome")
+    numeric = pd.to_numeric(df["aa_len"], errors="coerce")
+    if numeric.isna().any() or (numeric.astype(int) < 0).any():
+        raise ValueError("aa_len must be numeric >= 0 in cds_reference_proteome")
+    if (~df["aa_sha256"].astype(str).str.fullmatch(r"[0-9a-f]{64}")).any():
+        raise ValueError("aa_sha256 must contain 64-char sha256 hex strings in cds_reference_proteome")
+    _ensure_sorted(df, ["cds_id"])
+
+
 def validate_genome_ingest_status_tsv(df: pd.DataFrame) -> None:
     validate_columns(df, "genome_ingest_status")
     if df["genome_id"].duplicated().any():
@@ -520,9 +674,9 @@ def validate_precursor_dataset_tsv(df: pd.DataFrame) -> None:
         raise ValueError("Derived candidate interval must satisfy end > start")
     window_start = pd.to_numeric(df["nt_start_window"], errors="coerce").astype(int)
     window_end = pd.to_numeric(df["nt_end_window"], errors="coerce").astype(int)
-    if (window_start > candidate_start).any() or (window_end < candidate_end).any():
+    if (window_start != candidate_start).any() or (window_end != candidate_end).any():
         raise ValueError(
-            "Dataset windows must fully cover candidate peptide interval"
+            "Dataset nt_start_window/nt_end_window must equal the full ORF candidate interval"
         )
     _ensure_sorted(df, ["candidate_id"])
 
@@ -597,13 +751,6 @@ def validate_hmm_scores_tsv(df: pd.DataFrame) -> None:
     _ensure_sorted(df, ["candidate_id"])
 
 
-def validate_rules_scores_tsv(df: pd.DataFrame) -> None:
-    validate_columns(df, "rules_scores")
-    if df["candidate_id"].duplicated().any():
-        raise ValueError("candidate_id must be unique in rules_scores")
-    _ensure_sorted(df, ["candidate_id"])
-
-
 def validate_esm_scores_tsv(df: pd.DataFrame) -> None:
     validate_columns(df, "esm_scores")
     if df["candidate_id"].duplicated().any():
@@ -626,6 +773,59 @@ def validate_esm_orf_scores_tsv(df: pd.DataFrame) -> None:
         raise ValueError("orf_id must be unique in esm_orf_scores")
     _validate_strand_frame(df)
     _validate_coords(df, "nt_start_orf", "nt_end_orf")
+    _ensure_sorted(df, ["genome_id", "contig_id", "nt_start_orf", "orf_id"])
+
+
+def validate_blast_orf_scores_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "blast_orf_scores")
+    if df["orf_id"].duplicated().any():
+        raise ValueError("orf_id must be unique in blast_orf_scores")
+    _validate_strand_frame(df)
+    _validate_coords(df, "nt_start_orf", "nt_end_orf")
+    for column in ["blast_bitscore", "blast_evalue", "blast_top_n_mean_similarity"]:
+        raw = df[column].astype(str).str.strip()
+        non_empty = df[column].notna() & (raw != "")
+        values = pd.to_numeric(df.loc[non_empty, column], errors="coerce")
+        if values.isna().any():
+            raise ValueError(f"{column} must be numeric when present in blast_orf_scores")
+    _ensure_sorted(df, ["genome_id", "contig_id", "nt_start_orf", "orf_id"])
+
+
+def validate_rules_orf_scores_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "rules_orf_scores")
+    if df["orf_id"].duplicated().any():
+        raise ValueError("orf_id must be unique in rules_orf_scores")
+    _validate_strand_frame(df)
+    _validate_coords(df, "nt_start_orf", "nt_end_orf")
+    allowed_orientation = {"leader_core", "core_leader"}
+    invalid_orientation = sorted(
+        set(df["predicted_orientation"].astype(str).tolist()) - allowed_orientation
+    )
+    if invalid_orientation:
+        raise ValueError(
+            "predicted_orientation must be one of "
+            f"{sorted(allowed_orientation)}, got {invalid_orientation}"
+        )
+    allowed_confidence = {"low", "medium", "high"}
+    invalid_confidence = sorted(
+        set(df["rule_confidence"].astype(str).tolist()) - allowed_confidence
+    )
+    if invalid_confidence:
+        raise ValueError(
+            "rule_confidence must be one of "
+            f"{sorted(allowed_confidence)}, got {invalid_confidence}"
+        )
+    cleavage = pd.to_numeric(df["predicted_cleavage_position"], errors="coerce")
+    if cleavage.isna().any():
+        raise ValueError("predicted_cleavage_position must be numeric in rules_orf_scores")
+    if (cleavage.astype(int) < 0).any():
+        raise ValueError("predicted_cleavage_position must be >= 0 in rules_orf_scores")
+    for length_col in ["predicted_core_len", "predicted_leader_len"]:
+        lengths = pd.to_numeric(df[length_col], errors="coerce")
+        if lengths.isna().any():
+            raise ValueError(f"{length_col} must be numeric in rules_orf_scores")
+        if (lengths.astype(int) < 0).any():
+            raise ValueError(f"{length_col} must be >= 0 in rules_orf_scores")
     _ensure_sorted(df, ["genome_id", "contig_id", "nt_start_orf", "orf_id"])
 
 
@@ -655,6 +855,66 @@ def validate_retrieved_orf_regions_tsv(df: pd.DataFrame) -> None:
     if cluster_sizes.isna().any() or (cluster_sizes.astype(int) < 1).any():
         raise ValueError("cluster_size must be integer >= 1 in retrieved_orf_regions")
     _ensure_sorted(df, ["genome_id", "contig_id", "nt_start_region", "region_cluster_id"])
+
+
+def validate_orf_recurrence_blast_queries_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "orf_recurrence_blast_queries")
+    if df["peptide_hash"].duplicated().any():
+        raise ValueError("peptide_hash must be unique in orf_recurrence_blast_queries")
+    for column in [
+        "peptide_hash",
+        "peptide_seq",
+        "blast_representative_peptide_hash",
+        "blast_representative_peptide_seq",
+    ]:
+        if (df[column].astype(str).str.strip() == "").any():
+            raise ValueError(f"{column} must be non-empty in orf_recurrence_blast_queries")
+    for column in ["aa_len", "genome_count", "occurrence_count"]:
+        values = pd.to_numeric(df[column], errors="coerce")
+        if values.isna().any() or (values.astype(int) < 1).any():
+            raise ValueError(f"{column} must be integer >= 1 in orf_recurrence_blast_queries")
+    scores = pd.to_numeric(df["recurrence_score"], errors="coerce")
+    if scores.isna().any():
+        raise ValueError("recurrence_score must be numeric in orf_recurrence_blast_queries")
+    selected = df["blast_query_selected"].astype(str)
+    if not selected.isin({"True", "False"}).all():
+        raise ValueError("blast_query_selected must be boolean in orf_recurrence_blast_queries")
+    _ensure_sorted(df, ["peptide_hash"])
+
+
+def validate_orf_recurrence_blast_hits_tsv(df: pd.DataFrame) -> None:
+    validate_columns(df, "orf_recurrence_blast_hits")
+    if df[["query_peptide_hash", "hit_rank"]].duplicated().any():
+        raise ValueError("query_peptide_hash+hit_rank must be unique in orf_recurrence_blast_hits")
+    for column in [
+        "query_peptide_hash",
+        "query_peptide_seq",
+        "subject_id",
+        "subject_accession",
+        "subject_description",
+    ]:
+        if (df[column].astype(str).str.strip() == "").any():
+            raise ValueError(f"{column} must be non-empty in orf_recurrence_blast_hits")
+    for column in [
+        "query_aa_len",
+        "hit_rank",
+        "identities",
+        "positives",
+        "gaps",
+        "align_len",
+        "query_start",
+        "query_end",
+        "subject_start",
+        "subject_end",
+    ]:
+        values = pd.to_numeric(df[column], errors="coerce")
+        if values.isna().any():
+            raise ValueError(f"{column} must be numeric in orf_recurrence_blast_hits")
+    for column in ["evalue", "bitscore"]:
+        values = pd.to_numeric(df[column], errors="coerce")
+        if values.isna().any():
+            raise ValueError(f"{column} must be numeric in orf_recurrence_blast_hits")
+    _ensure_sorted(df, ["query_peptide_hash", "hit_rank", "subject_accession"])
 
 
 def validate_esm_retrieval_hits_tsv(df: pd.DataFrame) -> None:
@@ -696,26 +956,40 @@ def validate_probe_scores_tsv(df: pd.DataFrame) -> None:
 
 def validate_holdout_cases_tsv(df: pd.DataFrame) -> None:
     validate_columns(df, "holdout_cases")
-    if df["case_id"].duplicated().any():
-        raise ValueError("case_id must be unique in holdout cases")
-    for col in ["case_id", "peptidase_accession", "genome_id", "contig_id", "record_id", "truth_seqs_hash"]:
+    if df[["case_id", "truth_ref_id"]].duplicated().any():
+        raise ValueError("case_id+truth_ref_id must be unique in holdout cases")
+    for col in [
+        "case_id",
+        "genome_id",
+        "peptidase_accession",
+        "truth_ref_id",
+        "truth_peptide_seq",
+        "truth_peptide_hash",
+    ]:
         values = df[col].astype(str).str.strip()
         if (values == "").any():
             raise ValueError(f"{col} must be non-empty in holdout cases")
-    _validate_coords(df, "locus_start", "locus_end")
-    _validate_coords(df, "window_start", "window_end")
-    if (df["window_start"].astype(int) > df["locus_start"].astype(int)).any():
-        raise ValueError("window_start must be <= locus_start in holdout cases")
-    if (df["window_end"].astype(int) < df["locus_end"].astype(int)).any():
-        raise ValueError("window_end must be >= locus_end in holdout cases")
-    _ensure_sorted(df, ["case_id"])
+    for case_id, subset in df.groupby(df["case_id"].astype(str), sort=False):
+        genome_ids = sorted(subset["genome_id"].astype(str).unique().tolist())
+        if len(genome_ids) != 1:
+            raise ValueError(
+                f"Each holdout case_id must map to exactly one genome_id; got {genome_ids} for case_id={case_id}"
+            )
+    _ensure_sorted(df, ["case_id", "peptidase_accession", "truth_ref_id"])
 
 
 def validate_holdout_topk_tsv(df: pd.DataFrame) -> None:
     validate_columns(df, "holdout_topk")
-    if df[["case_id", "method"]].duplicated().any():
-        raise ValueError("case_id+method must be unique in holdout topk")
-    for col in ["case_id", "method", "peptidase_accession"]:
+    if df[["case_id", "method", "truth_ref_id"]].duplicated().any():
+        raise ValueError("case_id+method+truth_ref_id must be unique in holdout topk")
+    for col in [
+        "case_id",
+        "method",
+        "genome_id",
+        "peptidase_accession",
+        "truth_ref_id",
+        "truth_peptide_seq",
+    ]:
         values = df[col].astype(str).str.strip()
         if (values == "").any():
             raise ValueError(f"{col} must be non-empty in holdout topk")
@@ -733,7 +1007,7 @@ def validate_holdout_topk_tsv(df: pd.DataFrame) -> None:
         vals = pd.to_numeric(df[col], errors="coerce")
         if vals.isna().any() or (vals.astype(int) < 0).any():
             raise ValueError(f"{col} must be >= 0 in holdout topk")
-    _ensure_sorted(df, ["case_id", "method"])
+    _ensure_sorted(df, ["case_id", "method", "truth_ref_id"])
 
 
 def validate_holdout_top_hits_tsv(df: pd.DataFrame) -> None:
@@ -743,7 +1017,7 @@ def validate_holdout_top_hits_tsv(df: pd.DataFrame) -> None:
     for col in [
         "case_id",
         "method",
-        "peptidase_accession",
+        "genome_id",
         "candidate_orf_id",
         "candidate_peptide_seq",
     ]:
@@ -980,8 +1254,6 @@ def validate_genotyping_outliers_tsv(df: pd.DataFrame) -> None:
 
 def validate_genotyping_variant_effects_tsv(df: pd.DataFrame) -> None:
     validate_columns(df, "genotyping_variant_effects")
-    if df["variant_id"].duplicated().any():
-        raise ValueError("variant_id must be unique in genotyping variant effects")
     pos0 = pd.to_numeric(df["pos0"], errors="coerce")
     if pos0.isna().any() or (pos0.astype(int) < 0).any():
         raise ValueError("pos0 must be numeric and >= 0 in genotyping variant effects")
@@ -1003,7 +1275,9 @@ def validate_genotyping_variant_effects_tsv(df: pd.DataFrame) -> None:
     invalid_kind = sorted(set(df["effect_kind"].astype(str)) - allowed_kind)
     if invalid_kind:
         raise ValueError(f"Unsupported genotyping effect_kind values: {invalid_kind}")
-    _ensure_sorted(df, ["sample_id", "contig_id", "pos0", "variant_id"])
+    if df[["sample_id", "contig_id", "pos0", "variant_id", "gene_id", "orf_id"]].duplicated().any():
+        raise ValueError("genotyping variant effects rows must be unique by sample/contig/pos0/variant_id/gene_id/orf_id")
+    _ensure_sorted(df, ["sample_id", "contig_id", "pos0", "variant_id", "gene_id", "orf_id"])
 
 
 def validate_genotyping_bench_variant_diff_tsv(df: pd.DataFrame) -> None:

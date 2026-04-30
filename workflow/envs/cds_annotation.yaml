@@ -1,0 +1,16 @@
+name: labrotation-cds-annotation
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - python=3.12
+  - bakta>=1.11
+  - biopython>=1.83
+  - diamond>=2.1
+  - mmseqs2>=15
+  - numpy>=1.26
+  - pandas>=2.2
+  - pyrodigal>=3.0
+  - pyyaml>=6.0
+  - snakemake>=9.0

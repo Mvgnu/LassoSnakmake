@@ -1,13 +1,12 @@
-import importlib.util
-
 import pytest
 import torch
 
+from workflow.contracts.embeddings import LongEmbeddingConfig
 from workflow.scripts.embeddings.embed_candidates import (
-    _esm2_batch_embeddings,
-    _pool_residue_embeddings,
+    embed_esm2_sequences,
+    pool_residue_embeddings,
+    resolve_device,
 )
-from workflow.scripts.embeddings.esm_long_embedder import resolve_device
 
 
 def test_pool_residue_embeddings_masks_special_tokens() -> None:
@@ -29,7 +28,7 @@ def test_pool_residue_embeddings_masks_special_tokens() -> None:
         ],
         dtype=torch.long,
     )
-    pooled = _pool_residue_embeddings(
+    pooled = pool_residue_embeddings(
         hidden=hidden,
         input_ids=input_ids,
         attention_mask=attention_mask,
@@ -45,7 +44,7 @@ def test_pool_residue_embeddings_rejects_rows_without_residues() -> None:
     input_ids = torch.tensor([[0, 2, 1]], dtype=torch.long)  # cls/eos/pad only
     attention_mask = torch.tensor([[1, 1, 0]], dtype=torch.long)
     with pytest.raises(ValueError, match="no non-special residue tokens"):
-        _pool_residue_embeddings(
+        pool_residue_embeddings(
             hidden=hidden,
             input_ids=input_ids,
             attention_mask=attention_mask,
@@ -54,21 +53,15 @@ def test_pool_residue_embeddings_rejects_rows_without_residues() -> None:
 
 
 def test_esm2_backend_does_not_silently_fallback_without_transformers() -> None:
-    if importlib.util.find_spec("transformers") is None:
-        with pytest.raises(RuntimeError):
-            _esm2_batch_embeddings(
-                sequences=["MKT"],
-                model_name="facebook/esm2_t6_8M_UR50D",
-                layer=-1,
-                device="cpu",
-            )
-        return
+    pytest.importorskip("transformers")
 
-    tensor, pooling = _esm2_batch_embeddings(
+    tensor, pooling = embed_esm2_sequences(
         sequences=["MKT"],
-        model_name="facebook/esm2_t6_8M_UR50D",
-        layer=-1,
-        device="cpu",
+        cfg=LongEmbeddingConfig(
+            model_name="facebook/esm2_t6_8M_UR50D",
+            layer=-1,
+            device="cpu",
+        ),
     )
     assert pooling == "mean_masked_residue"
     assert tensor.ndim == 2

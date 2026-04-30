@@ -49,5 +49,5 @@ def validate_orf_index_sqlite(db_path: Path) -> None:
         metadata = conn.execute("SELECT schema_version FROM metadata LIMIT 1").fetchone()
         if metadata is None:
             raise ValueError("orf_index sqlite metadata table is empty")
-        if str(metadata[0]) != "v2":
-            raise ValueError(f"orf_index sqlite schema_version must be 'v2', got {metadata[0]}")
+        if str(metadata[0]) != "v3":
+            raise ValueError(f"orf_index sqlite schema_version must be 'v3', got {metadata[0]}")

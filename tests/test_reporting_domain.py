@@ -50,6 +50,13 @@ def test_reporting_bundle_contains_qc_status(tmp_path: Path) -> None:
                 "null_std": 0.1,
                 "p_value": 0.01,
                 "z_score": 5.0,
+                "reference_family_identity_score": 0.85,
+                "reference_family_identity_baseline_mean": 0.62,
+                "reference_family_identity_baseline_std": 0.1,
+                "reference_family_identity_z": 2.3,
+                "reference_family_null_z_baseline_mean": 1.1,
+                "reference_family_null_z_baseline_std": 0.4,
+                "reference_family_null_z_relative": 0.8,
             }
         ]
     )
@@ -78,5 +85,7 @@ def test_reporting_bundle_contains_qc_status(tmp_path: Path) -> None:
 
     assert len(summary) == 2
     assert "observed_recurrence" in summary.columns
+    assert "reference_family_identity_z" in summary.columns
+    assert "reference_family_null_z_relative" in summary.columns
     assert "QC Status: PASS" in html
     assert "run_1" in html
