@@ -1,175 +1,90 @@
-# Work Package 1: Pipeline Fundamentals with Snakemake
+# Lasso peptide precursor discovery
 
-## Overview
+A Snakemake research workflow for finding candidate lasso-peptide precursors beyond existing gene annotations, with explicit comparisons between sequence alignment, profile HMMs and protein language model retrieval.
 
-Modern bioinformatics relies heavily on workflow management systems (WMS) to ensure:
-- Reproducibility
-- Scalability
-- Transparent data provenance
-- Modular pipeline design
-- HPC / cluster compatibility
+**Research question:** which short, overlooked open reading frames are plausible precursors, and what evidence makes them worth investigating experimentally?
 
-Two dominant workflow systems in computational biology are:
-- [Snakemake](https://snakemake.github.io/)
-- [Nextflow](https://www.nextflow.io/)
+Developed by Magnus Ohle during a bioinformatics lab rotation. The repository contains the workflow, domain specifications, tests and saved computational results.
 
-Understanding these systems is essential for deploying and maintaining complex frameworks such as [Nextstrain](https://nextstrain.org/). This work package introduces both systems conceptually and then focuses on implementing a minimal but fully functional Snakemake pipeline. As Nextstrain uses Snakemake internally for many pathogen builds, understanding rule-based dependency resolution is critical. Snakemake integrates seamlessly with Python, matching your skill set.
+## Biological motivation
 
-## Work Package Goal
+Lasso peptides are ribosomally synthesized and post-translationally modified peptides (RiPPs). Their short precursor genes can be difficult to identify, even when the surrounding biosynthetic machinery is recognizable. This project starts from that asymmetry: use known precursor families and biosynthetic context to search for the missing peptide.
 
-> This work package focuses on building a standalone Snakemake workflow, independent of Nextstrain for now.
+The workflow complements existing approaches such as [RODEO](https://doi.org/10.1038/nchembio.2319) and antiSMASH. It explores precursor recovery and candidate prioritization; it does not claim that precursor mining itself is new.
 
-### Objective
+## Approach
 
-Design and implement a minimal reproducible Snakemake project that:
-- Contains two consecutive programs.
-- Has clearly defined input/output dependencies.
-- Automatically resolves execution order.
-- Produces reproducible outputs.
+1. **Search beyond annotations.** Enumerate six-frame ORFs in the ingested genomic regions, retaining coordinates, strand, frame and sequence identifiers.
+2. **Build a reference family.** Map known lasso-peptide cores to candidate precursor ORFs in a separate reference-genome input set.
+3. **Compare retrieval methods.** Score candidate ORFs with BLAST, profile HMMs and ESM2 embeddings. Optional rules evaluate leader/core cleavage hypotheses.
+4. **Evaluate recovery.** Hold out reference groups and measure where their matching precursor sequences appear in the ranked search space. Report both raw-ORF and clustered-hit results.
+5. **Investigate candidates.** Optional conservation and codon-shuffle analyses provide additional evidence for follow-up, rather than treating sequence similarity as proof of function.
 
-### Constraint
+The implementation uses modular Snakemake rules, validated data interfaces, stable identifiers, deterministic ordering and run manifests. See the [technical overview](specs.md) and [workflow walkthrough](docs/pipeline_dag_walkthrough.md).
 
-A simple 'Hello world!' pipeline would be a bit too trivial. Instead, I want you to select two  (bioinformatics) programs/tools of your choice that can be chained together. For example, data filtering on a FASTA/FASTQ file and subsequent summary statistics generation. The key is to have a clear input/output relationship between the two steps. You do not have to implement I/O parsing yourself; [Biopython](https://biopython.org/) can be used for that if needed.
+## Saved benchmark results
 
-Explain:
-- Why you chose these tools.
-- What file (formats) connect them.
-- Why the dependencies are logically correct in the context of a Snakemake workflow.
+The committed `scoped_output` benchmark contains **274 evaluation cases and 2,645 held-out truth entries**. These entries include candidate precursor variants and are not 2,645 independently validated peptides or discoveries.
 
-### Learning Objectives
+| Retrieval method | Top-1 recovery | Top-5 recovery | Top-10 recovery |
+| --- | ---: | ---: | ---: |
+| BLAST | 87.1% | 98.7% | 98.8% |
+| ESM2, 8M parameters | 21.4% | 47.9% | 94.1% |
+| Profile HMM | 33.5% | 40.2% | 40.2% |
 
-After completion, you should be able to:
-- Explain DAG-based workflow resolution.
-- Write basic Snakemake rules.
-- Understand file-based dependency logic.
-- Execute workflows reproducibly.
-- (Debug missing-input and cyclic dependency errors).
-- (Generate execution graphs).
+These are **clustered-hit** recovery rates: ORFs sharing strand, frame and stop coordinate are grouped, and recovery counts when a group contains the held-out sequence. The result files also report raw-ORF rankings.
 
-> Start by reading a bit about workflow management systems in bioinformatics, then dive into the Snakemake documentation and tutorials. Once you have a good grasp of the concepts, design your pipeline and implement it in a Snakemake `Snakefile`. Test it with some sample data to ensure it runs correctly and produces the expected outputs.
+BLAST is the strongest baseline in this benchmark. ESM recovers 14 truth entries in its top ten that BLAST misses there; BLAST recovers 138 that ESM misses. This supports examining method disagreements, not a claim that language-model retrieval generally outperforms alignment.
 
-## 1. Workflow Management Systems in Bioinformatics
+Inspect the results directly:
 
-### 1.1 Snakemake
+- [BLAST summary](scoped_output/bench/holdout/blast/holdout_summary.json), [ESM summary](scoped_output/bench/holdout/esm/holdout_summary.json), [HMM summary](scoped_output/bench/holdout/hmm/holdout_summary.json)
+- [Per-method comparison and recovery disagreements](scoped_output/bench/holdout/bench_compare.json)
+- [Saved run configuration](configs/e2e_dataset_source_full_scoped.yaml)
+- [Evaluation implementation](workflow/scripts/evaluation/) and [evaluation specification](specs/13-evaluation_holdout.spec.md)
 
-Snakemake is a Python-based workflow management system inspired by GNU Make.
+### What this benchmark establishes
 
-#### Core Concepts
+It measures recovery of known-family precursor candidates within the evaluated search space. The saved configuration filters target inputs to annotated **lasso-peptide regions**. Its `genome_wide` evaluation setting searches the ingested ORF set, not unrestricted complete genomes in this run.
 
-- Rules describe how to create output files from input files.
-- The workflow is defined as a Directed Acyclic Graph (DAG).
-- Dependencies are inferred automatically from input/output definitions.
+These results do not establish expression, peptide maturation, lasso topology or biological activity for newly ranked candidates. They also do not establish generalization to entirely new precursor families. Some specifications describe intended behavior beyond the saved implementation; the linked code and configuration should be consulted alongside the results.
 
-#### Official Documentation & Tutorials
+## Next research question
 
-- Official docs: https://snakemake.readthedocs.io
-- Tutorial: https://snakemake.readthedocs.io/en/stable/tutorial/tutorial.html
-- Snakemake paper:
+Can AI agents combine literature, genomic neighbourhoods, sequence comparisons and evolutionary evidence to distinguish overlooked precursor candidates from search artefacts?
 
-> Köster & Rahmann (2012) – Bioinformatics 28(19):2520–2522
+A useful next step would be to investigate candidates where methods disagree, check them against known systems, and produce a small, evidence-backed shortlist with explicit reasons for inclusion and rejection. The objective is a testable biological hypothesis, not simply a higher similarity score. This is a proposed extension, not an experimentally validated outcome of the current repository.
 
-### 1.2 Nextflow
+## Exploring and running the workflow
 
-Nextflow is a Groovy-based workflow management system designed for scalable and container-native data processing.
+Start with [specs.md](specs.md) for the domain map, [workflow/config.yaml](workflow/config.yaml) for configuration, and [workflow/envs](workflow/envs/) for tool environments. The [Makefile](Makefile) provides development and smoke-test commands.
 
-#### Core Concepts
-- Channel-based dataflow programming model
-- Strong container integration (Docker, Singularity)
-- Cloud-native execution (AWS, GCP, Azure)
-- Strong HPC support
-
-#### Official Documentation & Tutorials
-- Official docs: https://www.nextflow.io/docs/latest/
-- Training: https://training.nextflow.io
-- Nextflow paper:
-
-> Di Tommaso et al. (2017) – Nature Biotechnology 35:316–319
-
-## 2. Building a Minimal Snakemake Pipeline
-
-### 2.1 Repository Structure
-
-Before actually writing the Snakemake rules, it's important to set up a clean and organized project structure. This will help you manage your files and dependencies effectively. A common structure for a Snakemake project may look like this:
-
-```
-snakemake-basic-project/
-│
-├── Snakefile
-├── config.yaml
-├── data/
-├── results/
-├── logs/
-├── envs/               # optional (conda environments)
-└── README.md
-```
-
-Feel free to adjust this structure based on your specific needs, but the key is to keep your input data, output results, and configuration files organized.
-
-### 2.2 Outline of Implementation Steps
-
-#### Install Snakemake
-
-You can install Snakemake using pip or conda. For example, using conda:
+For a small fixture-based dry run, with Conda installed:
 
 ```bash
-conda create -n snakemake-env -c bioconda -c conda-forge snakemake
-conda activate snakemake-env
+conda env create -f workflow/envs/core.yaml
+conda activate labrotation-core
+python -m snakemake -n --configfile tests/config.smoke.yaml -- all
 ```
 
-Validate the installation:
+The corresponding fixture QC target is:
 
 ```bash
-snakemake --version
+python -m snakemake --cores 1 --configfile tests/config.smoke.yaml -- tests/tmp/smoke_output/qc/qc_report.json
 ```
 
-#### Define Rule `all`
+The full research runs need external genome inputs, reference data and, for ESM, model weights and the embedding dependencies. The saved configurations contain machine-specific paths and device settings that must be adapted. **A fresh clone contains selected results, not every input needed to reproduce the full benchmark.**
 
-The Snakemake workflow starts with a special rule called `all`, which specifies the final output files that the workflow should produce. This rule serves as the entry point for Snakemake to determine which rules need to be executed. I.e., the executive DAG resolution starts from the bottom up, so the `all` rule is the top-level target that depends on all the final outputs of your workflow.
+## Repository guide
 
-```python
-rule all:
-	input:
-		"results/summary.txt"
-```
+- [`workflow/`](workflow/): rules, scripts, schemas and tool environments
+- [`specs/`](specs/): domain-level design and data contracts
+- [`tests/`](tests/): fixtures and implementation tests
+- [`configs/`](configs/): research-run configurations
+- [`scoped_output/`](scoped_output/): saved precursor-retrieval results
+- [`experimental/`](experimental/): exploratory annotation checks and embedding projections
+- [`genotyping_nc_bench_output/`](genotyping_nc_bench_output/): a separate genotyping comparison; not evidence for lasso-peptide discovery
 
-#### Define Rule 1: `program_1`
+## License
 
-This rule will represent the first step in your pipeline. For example, if you are working with FASTQ files, this could be a quality filtering step using a tool like `fastp`. The input would be the raw FASTQ file, and the output would be a filtered FASTQ file.
-
-```python
-rule program_1:
-	input:
-		"data/raw_reads.fastq"
-	output:
-		"results/filtered_reads.fastq"
-	shell:
-		"fastp -i {input} -o {output}"
-```
-
-#### Define Rule 2: `program_2`
-
-This rule will represent the second step in your pipeline, which depends on the output of `program_1`. For example, this could be a summary statistics generation step using a tool like `seqkit`. The input would be the filtered FASTQ file from `program_1`, and the output would be a summary text file.
-
-```python
-rule program_2:
-	input:
-		"results/filtered_reads.fastq"
-	output:
-		"results/summary.txt"
-	shell:
-		"seqkit stats {input} > {output}"
-```
-
-#### Dry Run the Workflow and Generate DAG
-
-To check if your workflow is set up correctly, you can perform a dry run. This will show you the commands that would be executed without actually running them:
-
-```bash
-snakemake -n
-```
-
-You can also visualize the DAG of your workflow to see the dependencies between rules:
-
-```bash
-snakemake --dag | dot -Tpng > dag.png
-```
+[MIT](LICENSE). See [NOTICE](NOTICE) for attribution.
